@@ -4903,6 +4903,7 @@ let earthGroup=null;
 let earthMesh=null;
 let northPoleIslandMesh=null;
 let atmosphereMesh=null;
+let atmosphereInnerMesh=null;
 let starfieldPoints=null;
 let earthTextureCanvas=null;
 let earthTextureCtx=null;
@@ -5831,7 +5832,7 @@ earthBounceLight.intensity=0.20+daylightFactor*0.09+journeyShimmer*0.24;
 // ============================================================================
 function createUltraDeepSpaceStarfield(){
 const mobileDevice=isLiteGraphicsDevice();
-const totalStarVerts=mobileDevice?24000:260000;
+const totalStarVerts=mobileDevice?24000:200000;
 const positions=new Float32Array(totalStarVerts*3);
 const colors=new Float32Array(totalStarVerts*3);
 
@@ -5893,7 +5894,7 @@ starGeo.setAttribute("position",new THREE.BufferAttribute(positions,3));
 starGeo.setAttribute("color",new THREE.BufferAttribute(colors,3));
 
 const starMat=new THREE.PointsMaterial({
-size:1.0,
+size:1.35,
 sizeAttenuation:false,
 vertexColors:true,
 transparent:true,
@@ -6022,12 +6023,16 @@ shader.vertexShader=shader.vertexShader
 .replace(
 "#include <common>",
 `#include <common>
-varying vec3 vWorldNormalSolar;`
+varying vec3 vWorldNormalSolar;
+varying vec3 vWorldPosSolar;
+varying float vObjLatSin;`
 )
 .replace(
 "#include <begin_vertex>",
 `#include <begin_vertex>
-vWorldNormalSolar = normalize(mat3(modelMatrix) * normalize(position));`
+vObjLatSin = normalize(position).y;
+vWorldNormalSolar = normalize(mat3(modelMatrix) * normalize(position));
+vWorldPosSolar = (modelMatrix * vec4(position, 1.0)).xyz;`
 );
 
 shader.fragmentShader=shader.fragmentShader
@@ -6036,12 +6041,15 @@ shader.fragmentShader=shader.fragmentShader
 `#include <common>
 uniform vec3 uSunDirWorld;
 uniform float uIsPlainMap;
-varying vec3 vWorldNormalSolar;`
+varying vec3 vWorldNormalSolar;
+varying vec3 vWorldPosSolar;
+varying float vObjLatSin;`
 )
 .replace(
 "#include <map_fragment>",
 `#include <map_fragment>
 // Real-time passing solar illumination across the globe (invisible sun)
+float waterMaskSpec = 0.0;
 float sunDot = dot(normalize(vWorldNormalSolar), normalize(uSunDirWorld));
 float dayFactor = smoothstep(-0.14, 0.22, sunDot);
 float twilightBand = exp(-pow((sunDot + 0.02) * 8.5, 2.0));
@@ -6056,6 +6064,7 @@ if(uIsPlainMap > 0.5){
   float blueDom = diffuseColor.b - maxRG;
   float isBrightLabel = smoothstep(0.55, 0.72, diffuseColor.r) * smoothstep(0.55, 0.72, diffuseColor.g);
   float isWater = smoothstep(0.012, 0.080, blueDom) * (1.0 - smoothstep(0.32, 0.58, diffuseColor.r)) * (1.0 - isBrightLabel);
+  waterMaskSpec = isWater;
   if(isWater > 0.01){
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.58, 0.76, 0.96), isWater * 0.80);
   }else{
@@ -6067,13 +6076,34 @@ if(uIsPlainMap > 0.5){
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum), isBrightLabel * 0.96);
   }
 
-  vec3 nightTint = vec3(0.30, 0.36, 0.48);
+  vec3 nightTint = vec3(0.3240, 0.3888, 0.5184);
   vec3 dayTint = vec3(1.06, 1.03, 0.98) * (0.94 + 0.14 * max(0.0, sunDot));
   vec3 solarLight = mix(nightTint, dayTint, dayFactor);
   solarLight += vec3(0.22, 0.11, 0.04) * twilightBand;
 
   diffuseColor.rgb = mix(diffuseColor.rgb * solarLight, diffuseColor.rgb * 0.88, isBrightLabel * 0.72);
-}`
+  float sunlightSheen = pow(max(sunDot, 0.0), 5.0);
+  diffuseColor.rgb *= mix(mix(0.72, 1.0, smoothstep(-0.2, 0.4, sunDot)), 1.0, isBrightLabel * 0.72);
+  diffuseColor.rgb += vec3(0.075, 0.065, 0.045) * sunlightSheen;
+}
+// White ice cap where the map imagery ends near the South Pole
+float southLat = degrees(asin(clamp(vObjLatSin, -1.0, 1.0)));
+float southWhite = 1.0 - smoothstep(-86.5, -84.0, southLat);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.97, 1.0), southWhite);`
+)
+.replace(
+"#include <dithering_fragment>",
+`// Sun glint on oceans and a soft blue daylight haze (satellite and hybrid maps only)
+if(uIsPlainMap < 0.5){
+  vec3 specView = normalize(cameraPosition - vWorldPosSolar);
+  vec3 specHalf = normalize(specView + normalize(uSunDirWorld));
+  float specNdH = max(dot(normalize(vWorldNormalSolar), specHalf), 0.0);
+  float glintHot = pow(specNdH, 140.0) * 1.35;
+  float glintSoft = pow(specNdH, 24.0) * 0.10;
+  gl_FragColor.rgb += vec3(1.0, 0.97, 0.88) * (glintHot + glintSoft) * waterMaskSpec * dayFactor;
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(1.07, 1.11, 1.16) + vec3(0.015, 0.03, 0.05), 0.45 * mix(0.45, 1.0, waterMaskSpec) * dayFactor);
+}
+#include <dithering_fragment>`
 );
 };
 }
@@ -6123,37 +6153,56 @@ localDetailMesh=new THREE.Mesh(new THREE.BufferGeometry(),localDetailMat);
 localDetailMesh.visible=false;
 earthGroup.add(localDetailMesh);
 
-const atmoGeo=new THREE.SphereGeometry(1.018,mobileDevice?40:64,mobileDevice?40:64);
-const atmoMat=new THREE.ShaderMaterial({
-uniforms:{
-uSunDirWorld:sharedSolarUniforms.uSunDirWorld
-},
-transparent:true,
-blending:THREE.AdditiveBlending,
-side:THREE.BackSide,
-depthWrite:false,
-vertexShader:`
-varying vec3 vNormal;
-varying vec3 vWorldNormalAtmo;
+// Two-layer atmosphere: a soft halo around the limb plus a thin blue rim over the surface
+const ATMO_R_OUT=1.06;
+const atmoVtx=`varying vec3 vWP;
+void main(){vec4 w=modelMatrix*vec4(position,1.0);vWP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
+const atmoCommon=`uniform float uStrength;uniform vec3 uColor;varying vec3 vWP;
+float rayH(){vec3 rd=normalize(vWP-cameraPosition);return length(cross(cameraPosition,rd));}`;
+const atmoOuterMat=new THREE.ShaderMaterial({
+uniforms:{uStrength:{value:1},uNear:{value:0},uColor:{value:new THREE.Vector3(0.40,0.66,1.0)}},
+vertexShader:atmoVtx,
+fragmentShader:atmoCommon+`
+uniform float uNear;
 void main(){
-  vNormal = normalize(normalMatrix * normal);
-  vWorldNormalAtmo = normalize(mat3(modelMatrix) * normalize(position));
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+float h=rayH();
+vec3 rd=normalize(vWP-cameraPosition);
+float camR=length(cameraPosition);
+float rel=asin(clamp(dot(rd,normalize(cameraPosition)),-1.0,1.0))+acos(clamp(1.0/camR,0.0,1.0));
+// Clamped rather than cut off at the exact horizon, so the glow also fills the hairline gap
+// between the faceted globe mesh and the true sphere (the globe itself hides the rest).
+float gNear=pow(1.0-clamp(rel/0.15,0.0,1.0),2.8);
+float gFar=pow(1.0-clamp((h-1.0)/${(ATMO_R_OUT-1).toFixed(3)},0.0,1.0),3.0);
+float g=mix(gFar,gNear,uNear);
+if(g<0.002)discard;
+gl_FragColor=vec4(uColor,g*uStrength*0.50);
 }`,
-fragmentShader:`
-uniform vec3 uSunDirWorld;
-varying vec3 vNormal;
-varying vec3 vWorldNormalAtmo;
-void main(){
-  float intensity = pow(0.66 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.2);
-  float sunAlign = dot(normalize(vWorldNormalAtmo), normalize(uSunDirWorld));
-  float sunBoost = 0.38 + 0.72 * smoothstep(-0.25, 0.45, sunAlign);
-  vec3 atmoColor = mix(vec3(0.14, 0.34, 0.68), vec3(0.32, 0.68, 1.0), smoothstep(-0.2, 0.4, sunAlign));
-  gl_FragColor = vec4(atmoColor, 0.85 * sunBoost) * clamp(intensity, 0.0, 1.0);
-}`
+side:THREE.BackSide,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending
 });
-atmosphereMesh=new THREE.Mesh(atmoGeo,atmoMat);
+const atmoSegs=mobileDevice?48:96;
+atmosphereMesh=new THREE.Mesh(new THREE.SphereGeometry(ATMO_R_OUT,atmoSegs,atmoSegs),atmoOuterMat);
+atmosphereMesh.renderOrder=5;
+atmosphereMesh.frustumCulled=false;
 globeScene.add(atmosphereMesh);
+
+const atmoInnerMat=new THREE.ShaderMaterial({
+uniforms:{uStrength:{value:1},uColor:{value:new THREE.Vector3(0.40,0.66,1.0)}},
+vertexShader:atmoVtx,
+fragmentShader:atmoCommon+`
+void main(){
+if(rayH()>1.0)discard;
+vec3 n=normalize(vWP);
+vec3 v=normalize(cameraPosition-vWP);
+float f=1.0-clamp(dot(n,v),0.0,1.0);
+gl_FragColor=vec4(uColor,pow(f,2.6)*uStrength*0.50);
+}`,
+side:THREE.FrontSide,transparent:true,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending
+});
+const atmoInnerSegs=mobileDevice?64:128;
+atmosphereInnerMesh=new THREE.Mesh(new THREE.SphereGeometry(1.0006,atmoInnerSegs,atmoInnerSegs),atmoInnerMat);
+atmosphereInnerMesh.renderOrder=6;
+atmosphereInnerMesh.frustumCulled=false;
+globeScene.add(atmosphereInnerMesh);
 
 loadStaticHDEarthOnce();
 
@@ -7530,9 +7579,9 @@ earthGroup.updateMatrixWorld(true);
 
 if(starfieldPoints&&starfieldPoints.material){
 starfieldPoints.quaternion.copy(earthGroup.quaternion);
-const starFade=Math.max(0,Math.min(1,(altitude-0.28)/0.95));
+const starFade=Math.max(0,Math.min(1,(altitude-0.02)/0.6));
 starfieldPoints.visible=starFade>0.01;
-starfieldPoints.material.opacity=starFade*0.42;
+starfieldPoints.material.opacity=starFade*0.55;
 }
 
 updateSolarLightDirection(getTrackerNow());
@@ -7768,8 +7817,7 @@ globeCamera.updateProjectionMatrix();
 }
 
 if(atmosphereMesh){
-const atmoFade=Math.max(0,Math.min(1,(altitude-0.08)/0.45));
-atmosphereMesh.visible=atmoFade>0.01;
+atmosphereMesh.material.uniforms.uNear.value=1-Math.max(0,Math.min(1,(altitude-0.02)/0.1));
 }
 
 const width=globe3dContainer.clientWidth||window.innerWidth;
