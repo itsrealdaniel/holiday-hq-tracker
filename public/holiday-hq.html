@@ -2194,6 +2194,15 @@ html.hhq-soft #globe3dContainer canvas,html.hhq-soft #globe3dMarkersLayer,html.h
     <div class="info-popover-body">
       <!-- TAB 1: SETTINGS -->
       <div id="settingsTabSettings" class="settings-tab-panel active" role="tabpanel">
+        <!-- Route & Stops (moved here from the floating button) -->
+        <div class="settings-section-card">
+          <div class="settings-section-heading">Route &amp; Stops</div>
+          <p class="settings-tab-hint">Browse every stop on the route with arrival times, gifts delivered, and links.</p>
+          <div class="map-style-options" role="group" aria-label="Route and stops">
+            <button type="button" id="openStopsFromSettings" class="map-style-btn">🎁 Open stops list</button>
+          </div>
+        </div>
+
         <!-- Section 1: Privacy & Visual Effects -->
         <div class="settings-section-card">
           <div class="settings-section-heading">Privacy &amp; Visual Effects</div>
@@ -8570,6 +8579,7 @@ requestAnimationFrame(animateTrackerLoop);
 })();
 </script>
 <style id="stopsPanelCss">
+#stopsBtn{display:none!important}
 #stopsBtn{position:fixed;right:12px;top:calc(env(safe-area-inset-top,0px) + 64px);z-index:1000;padding:9px 14px;border-radius:12px;border:0;background:#a8223a;color:#fff;font:600 13px Inter,sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.4)}
 #stopsBtn:hover{background:#c4304c}
 #stopsPanel{position:fixed;left:0;right:0;bottom:0;height:68vh;max-height:calc(100dvh - 90px);z-index:1001;background:rgba(8,36,66,.97);border-radius:18px 18px 0 0;display:flex;flex-direction:column;transform:translateY(105%);transition:transform .28s ease;box-shadow:0 -8px 30px rgba(0,0,0,.5);-webkit-user-select:none;user-select:none}
@@ -8702,6 +8712,12 @@ sel.addEventListener("change",function(){cur=sel.value;try{localStorage.setItem(
 new MutationObserver(function(ms){for(var i=0;i<ms.length;i++){var m=ms[i];if(m.type==="characterData")fix(m.target);else for(var j=0;j<m.addedNodes.length;j++){var a=m.addedNodes[j];if(a.nodeType===3)fix(a);else if(a.nodeType===1)walk(a)}}}).observe(document.body,{childList:true,subtree:true,characterData:true});
 apply();
 })();
+</script>
+<script>
+document.getElementById("openStopsFromSettings").addEventListener("click",function(){
+try{if(typeof setSettingsModalOpen==="function")setSettingsModalOpen(false);}catch(e){}
+document.getElementById("stopsBtn").click();
+});
 </script>
 </body>
 </html>
