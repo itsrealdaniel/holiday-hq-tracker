@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- The tracker is one self-contained page, `public/holiday-hq.html` (its own CSS, scripts, Leaflet and Three.js from CDNs), shown full screen by `src/routes/index.tsx` in an iframe. Change tracker behaviour and looks in that file, not in React. Why: it is the owner's finished design, kept exact instead of rewritten.
