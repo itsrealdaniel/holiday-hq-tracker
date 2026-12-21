@@ -8716,6 +8716,8 @@ new THREE.Vector3(-0.22,0.25,0.5),
 new THREE.Vector3(0.22,0.25,0.5)
 ];
 const _sleighRectOut={minX:0,maxX:0,minY:0,maxY:0};
+// Camera focus height above the sleigh base (model units). Higher = Santa sits lower on screen, clear of the top info cards.
+const SANTA_CAMERA_FOCUS_Y=0.62;
 
 // Realistic Flight Altitude & Smooth Continuous Descent / Ascent Curve Constants
 const SANTA_GROUND_ALTITUDE=0.00024;
@@ -10492,7 +10494,7 @@ globeSantaPitchGroup.rotation.x=smoothedSantaPitchRad;
 globeSanta3DGroup.updateMatrixWorld(true);
 
 globeSanta3DGroup.getWorldPosition(_tmpWorldPt);
-_tmpSleighFocusWorld.set(0,0.22,0).applyMatrix4(globeSanta3DGroup.matrixWorld);
+_tmpSleighFocusWorld.set(0,SANTA_CAMERA_FOCUS_Y,0).applyMatrix4(globeSanta3DGroup.matrixWorld);
 _tmpSurfNorm.copy(_tmpSleighFocusWorld).normalize();
 _tmpOrthoForward.applyQuaternion(earthGroup.quaternion).normalize();
 _tmpRightVec.applyQuaternion(earthGroup.quaternion).normalize();
