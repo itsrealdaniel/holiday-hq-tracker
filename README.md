@@ -61,6 +61,7 @@ Customise
 • Route and times: edit the SCHEDULE_2026 array in the HTML.
 • Languages: the built-in translations live in the hhqI18n script near the end of the file. Text without a built-in translation is translated online and saved in the browser. To turn that off, set window.HHQ_AUTOTRANSLATE = false before the script runs.
 • Phone sharpness: change the pixel ratio in getGlobePixelRatio(). A lower number gives a chunkier look and runs faster.
+
 Credits
 
 • Santa icon by Magnific from Flaticon
