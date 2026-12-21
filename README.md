@@ -7,7 +7,7 @@ Live site: https://holiday-hq-tracker.lovable.app
 Features
 
 • 3D globe and 2D map. Switch between a Three.js globe and a Leaflet map and watch the sleigh move between stops.
-• Live information panel. Shows where Santa is heading (with a countdown), where he was last seen, presents delivered and opened, speed, distance travelled, airtime, local time and weather at each stop.
+• Live information panel. Shows where Santa is heading (with a countdown), where he was last seen, gifts delivered, speed, distance travelled, airtime, local time and weather at each stop.
 • Arrives near you. With your permission, the tracker works out how far Santa is from you and when he reached your area.
 • Santa’s Village countdown. A launch screen with a countdown, plus preparation progress such as gifts loaded and gifts waiting.
 • Stop cards. Each stop can show a Wikipedia summary, local Christmas traditions and the current local weather.
