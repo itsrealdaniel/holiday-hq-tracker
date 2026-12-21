@@ -9957,6 +9957,8 @@ globeSantaFormationGroup=profilePivot;
 const sleighGroup=new THREE.Group();
 profilePivot.add(sleighGroup);
 globeSantaSleighGroup=sleighGroup;
+// 4% flatter: squash the whole sleigh + reindeer team along its own vertical axis
+sleighGroup.scale.y=0.96;
 
 globeSantaReindeerList=[];
 globeSantaMixer=null;
@@ -10449,7 +10451,11 @@ atmosphereInnerMesh.material.uniforms.uSantaOn.value=1;
 const camAlt=Math.max(0.000045,globeCameraDistance-1.0);
 const zoomInBoost=Math.pow(DESKTOP_DEFAULT_ZOOM_DISTANCE-1.0,0.42)/Math.pow(camAlt,0.42);
 const dynamicSantaScale=((0.00023+Math.pow(camAlt,0.82)*0.0096)*Math.max(0.65,Math.min(2.6,zoomInBoost))*0.84)*0.25*0.99;
-globeSanta3DGroup.scale.setScalar(Math.max(0.000028,Math.min(0.0029,dynamicSantaScale)));
+// Shrink away as the camera pulls out: full size when close (camAlt <= 0.04), gone by camAlt 0.20,
+// so the model is not visible on the zoomed-out globe views.
+const santaFarT=Math.max(0,Math.min(1,(camAlt-0.04)/0.16));
+const santaFarFade=Math.max(0.000001,1-santaFarT*santaFarT*(3-2*santaFarT));
+globeSanta3DGroup.scale.setScalar(Math.max(0.000028,Math.min(0.0029,dynamicSantaScale))*santaFarFade);
 
 _tmpUpVec.copy(_tmpLocalPt).normalize();
 _tmpEastVec.crossVectors(_worldNorth,_tmpUpVec);
