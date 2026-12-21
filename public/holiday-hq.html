@@ -6215,19 +6215,24 @@ vertexShader:atmoVtx,
 fragmentShader:atmoCommon+`
 uniform vec3 uSantaDir;uniform float uSantaOn;
 void main(){
-if(rayH()>1.0)discard;
-vec3 n=normalize(vWP);
-vec3 v=normalize(cameraPosition-vWP);
-float f=1.0-clamp(dot(n,v),0.0,1.0);
+// Worked out from the view ray against a perfect sphere, not from the mesh,
+// so the rim has no faceted edges or gaps near the horizon when the camera is very low.
+vec3 rd=normalize(vWP-cameraPosition);
+float b=dot(cameraPosition,rd);
+float h2=dot(cameraPosition,cameraPosition)-b*b;
+if(b>0.0||h2>1.0)discard;
+float c=sqrt(1.0-h2);
+vec3 n=normalize(cameraPosition+rd*(-b-c));
+float f=1.0-c;
 // Keep the blue rim from washing over Santa: fade it out around his position
 float fade=1.0;
 if(uSantaOn>0.5){float ang=acos(clamp(dot(n,normalize(uSantaDir)),-1.0,1.0));fade=smoothstep(0.03,0.40,ang);}
 gl_FragColor=vec4(uColor,pow(f,2.6)*uStrength*0.40*fade);
 }`,
-side:THREE.FrontSide,transparent:true,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending
+side:THREE.BackSide,transparent:true,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending
 });
-const atmoInnerSegs=mobileDevice?64:128;
-atmosphereInnerMesh=new THREE.Mesh(new THREE.SphereGeometry(1.0006,atmoInnerSegs,atmoInnerSegs),atmoInnerMat);
+// A loose shell whose far side always covers the whole planet on screen; the shader does the rest.
+atmosphereInnerMesh=new THREE.Mesh(new THREE.SphereGeometry(1.03,48,48),atmoInnerMat);
 atmosphereInnerMesh.renderOrder=6;
 atmosphereInnerMesh.frustumCulled=false;
 globeScene.add(atmosphereInnerMesh);
