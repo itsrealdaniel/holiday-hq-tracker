@@ -5834,7 +5834,7 @@ html.hhq-soft #globe3dContainer canvas,html.hhq-soft #globe3dMarkersLayer,html.h
       <!-- TAB 1: SETTINGS -->
       <div id="settingsTabSettings" class="settings-tab-panel active" role="tabpanel">
         <!-- Route & Stops (moved here from the floating button) -->
-        <div class="settings-section-card">
+        <div class="settings-section-card" id="stopsSettingsCard">
           <div class="settings-section-heading">Route &amp; Stops</div>
           <p class="settings-tab-hint">Browse every stop on the route with arrival times, gifts delivered, and links.</p>
           <div class="map-style-options" role="group" aria-label="Route and stops">
@@ -5904,7 +5904,7 @@ html.hhq-soft #globe3dContainer canvas,html.hhq-soft #globe3dMarkersLayer,html.h
         </div>
 
         <!-- Section 3: Time Changer & Simulation -->
-        <div class="settings-section-card">
+        <div class="settings-section-card" id="simSettingsCard">
           <div class="settings-section-heading">Time Changer &amp; Simulation</div>
           <div class="time-changer-title">
             <span>Tracker Clock Mode</span>
@@ -5944,6 +5944,18 @@ html.hhq-soft #globe3dContainer canvas,html.hhq-soft #globe3dMarkersLayer,html.h
           <div class="loc-action-row">
             <span id="userLocStatusText" style="font-size:12px;font-weight:600;">Location: Auto-detected</span>
             <button type="button" class="time-changer-btn" id="requestGpsBtn">Use Exact GPS</button>
+          </div>
+        </div>
+        <div class="settings-section-card" id="adminCard">
+          <div class="settings-section-heading">Admin</div>
+          <div id="adminLocked" class="loc-action-row">
+            <input type="password" id="adminCode" placeholder="Passcode" aria-label="Admin passcode" autocomplete="off" style="flex:1;min-width:0;padding:8px;border-radius:8px">
+            <button type="button" class="time-changer-btn" id="adminUnlock">Unlock</button>
+          </div>
+          <div id="adminTools" class="map-style-options" style="flex-wrap:wrap" hidden>
+            <button type="button" class="map-style-btn" id="adminMap">Show map</button>
+            <button type="button" class="map-style-btn" id="adminStops">Open stops list</button>
+            <button type="button" class="map-style-btn" id="adminLock">Lock admin</button>
           </div>
         </div>
       </div>
@@ -11385,6 +11397,7 @@ var a=Math.max(0,lastActive),r=rows[a];
 if(r)list.scrollTop=r.offsetTop-list.offsetTop-8;
 }
 function open(o){
+if(o&&!(window.hhqStopsAllowed&&window.hhqStopsAllowed()))return;
 panel.classList.toggle("open",o);
 panel.setAttribute("aria-hidden",o?"false":"true");
 if(o){if(!rows.length)build();lastActive=-2;jump();}
@@ -11392,7 +11405,15 @@ if(o){if(!rows.length)build();lastActive=-2;jump();}
 btn.addEventListener("click",function(e){e.stopPropagation();open(!panel.classList.contains("open"))});
 document.getElementById("stopsClose").addEventListener("click",function(){open(false)});
 document.getElementById("stopsNow").addEventListener("click",function(){search.value="";filter("");jump()});
-function filter(q){q=q.trim().toLowerCase();for(var i=0;i<rows.length;i++)rows[i].style.display=(!q||rows[i].getAttribute("data-n").indexOf(q)>-1)?"":"none"}
+function norm(x){return String(x).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")}
+function filter(q){q=norm(q.trim());for(var i=0;i<rows.length;i++){var r=rows[i],show=!q;
+if(!show){var el=r.querySelector(".stopName"),tag=el.querySelector(".stopTag"),name=SCHEDULE_STOPS[i].name;
+var shown=el.textContent.replace(tag?tag.textContent:"","");
+var all=[name,shown].concat(window.__hhqNames?window.__hhqNames(name):[]);
+show=norm(all.join(" | ")).indexOf(q)>-1}
+r.style.display=show?"":"none"}}
+var again=0;
+new MutationObserver(function(){if(!search.value||again)return;again=setTimeout(function(){again=0;filter(search.value)},200)}).observe(list,{subtree:true,childList:true,characterData:true});
 search.addEventListener("input",function(){filter(search.value)});
 ["pointerdown","touchstart","wheel"].forEach(function(ev){panel.addEventListener(ev,function(e){e.stopPropagation()},{passive:true})});
 setInterval(function(){if(panel.classList.contains("open"))refresh()},3000);
@@ -11547,6 +11568,11 @@ var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:function(n
 // No DOM observer of its own: two observers rewriting the same text nodes overwrote each other's
 // "original" text, so switching back to English could never restore the source string.
 function place(t0){var t=t0.trim(),p=t.split(", "),o0=p[0];p[0]=tcity(o0);if(p.length>1)p[p.length-1]=tc(p[p.length-1]);else if(!CT[o0]){var q=p[0].trim();if(q)p[0]=p[0].replace(q,tc(q))}var r=p.join(", ");return r===t?null:t0.replace(t,r)}
+window.__hhqNames=function(name){var keep=cur,out=[],parts=name.split(", "),k;
+for(k in L){cur=k;out.push(parts.map(function(x){return tc(tcity(x))}).join(", "))}
+cur=keep;
+try{var u=localStorage.getItem("hhqLang")||navigator.language,dn=new Intl.DisplayNames([u],{type:"region"});parts.forEach(function(x){var c=codes()[norm(x)];if(c)out.push(dn.of(c))})}catch(e){}
+return out};
 window.__hhqX={place:place,ok:function(c){if(!L[c])return false;cur=c;return true},conv:function(x){var r=conv(x);return r===x?null:r},post:post};
 if(window.__hhqApply)window.__hhqApply();
 })();
@@ -11578,6 +11604,40 @@ if(btn.getAttribute("data-rel"))targetChaseOrbitYaw+=parseFloat(y);
 if(p!==null)targetChaseOrbitPitch=Math.max(0.02,Math.min(1.52,parseFloat(p)));
 });
 });
+})();
+</script>
+<style>
+body:not(.hhq-stops-ok) #stopsSettingsCard,body:not(.hhq-stops-ok) #stopsPanel{display:none!important}
+body:not(.hhq-admin) #simSettingsCard{display:none!important}
+body.hhq-admin-map #countdownScreen,body.hhq-admin-map #northPolePretrackingMap{display:none!important}
+#adminTools[hidden],#adminLocked[hidden]{display:none!important}
+</style>
+<script>
+(function(){
+// Change the passcode: run hhqHash("your new code") in the browser console and paste the number here.
+var HASH=2555774058,KEY="hhqAdmin",admin=false;
+function hash(t){var x=5381;for(var i=0;i<t.length;i++)x=(Math.imul(x,33)+t.charCodeAt(i))>>>0;return x}
+window.hhqHash=hash;
+try{admin=localStorage.getItem(KEY)===String(HASH)}catch(e){}
+function $(id){return document.getElementById(id)}
+function tracking(){return getAnnualCycleInfo().phase==="journey"&&!journeyFinished}
+window.hhqStopsAllowed=function(){return admin||tracking()};
+function sync(){
+var b=document.body.classList,ok=window.hhqStopsAllowed();
+b.toggle("hhq-admin",admin);b.toggle("hhq-stops-ok",ok);
+if(!ok&&$("stopsPanel").classList.contains("open"))$("stopsClose").click();
+$("adminLocked").hidden=admin;$("adminTools").hidden=!admin;
+}
+function setMap(on){document.body.classList.toggle("hhq-admin-map",on);$("adminMap").textContent=on?"Hide map":"Show map";window.dispatchEvent(new Event("resize"))}
+function unlock(){
+if(hash($("adminCode").value)!==HASH){showMapToast("Wrong passcode");return}
+admin=true;$("adminCode").value="";try{localStorage.setItem(KEY,String(HASH))}catch(e){}sync()}
+$("adminUnlock").addEventListener("click",unlock);
+$("adminCode").addEventListener("keydown",function(e){if(e.key==="Enter")unlock()});
+$("adminMap").addEventListener("click",function(){setMap(!document.body.classList.contains("hhq-admin-map"));setSettingsModalOpen(false)});
+$("adminStops").addEventListener("click",function(){setSettingsModalOpen(false);$("stopsBtn").click()});
+$("adminLock").addEventListener("click",function(){admin=false;try{localStorage.removeItem(KEY)}catch(e){}setMap(false);if(isSimulatedTimeActive)resetToLiveClock();sync()});
+sync();setInterval(sync,500);
 })();
 </script>
 </body>
