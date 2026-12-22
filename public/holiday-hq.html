@@ -5843,7 +5843,7 @@ html.hhq-soft #globe3dContainer canvas,html.hhq-soft #globe3dMarkersLayer,html.h
         </div>
 
         <!-- Camera angle around Santa -->
-        <div class="settings-section-card">
+        <div class="settings-section-card" id="camSettingsCard">
           <div class="settings-section-heading">Camera Angle</div>
           <p class="settings-tab-hint">Santa always stays centered. Drag (or two-finger drag) on the globe to orbit around him from any side, or from straight above down to the horizon. Pinch or scroll to zoom. Quick angles:</p>
           <div class="map-style-options" role="group" aria-label="Camera angle presets" style="flex-wrap:wrap;">
@@ -11607,7 +11607,7 @@ if(p!==null)targetChaseOrbitPitch=Math.max(0.02,Math.min(1.52,parseFloat(p)));
 })();
 </script>
 <style>
-body:not(.hhq-stops-ok) #stopsSettingsCard,body:not(.hhq-stops-ok) #stopsPanel{display:none!important}
+body:not(.hhq-stops-ok) #camSettingsCard,body:not(.hhq-stops-ok) #stopsSettingsCard,body:not(.hhq-stops-ok) #stopsPanel{display:none!important}
 body:not(.hhq-admin) #simSettingsCard{display:none!important}
 body.hhq-admin-map #countdownScreen,body.hhq-admin-map #northPolePretrackingMap{display:none!important}
 body.hhq-admin-map #panel{display:block!important}
