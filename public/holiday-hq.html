@@ -11649,5 +11649,12 @@ $("adminLock").addEventListener("click",function(){admin=false;try{localStorage.
 sync();setInterval(sync,500);
 })();
 </script>
+<style>
+html.hhq-ios #coordinatesCard#coordinatesCard,html.hhq-ios #metricsCard#metricsCard{display:none!important}
+</style>
+<script>
+/* iPhone, iPod and iPad (iPadOS reports itself as a Mac with a touch screen), in Safari or as a home screen app */
+if(/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1))document.documentElement.classList.add("hhq-ios");
+</script>
 </body>
 </html>
