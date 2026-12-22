@@ -8278,7 +8278,7 @@ return Math.max(180,Math.round(liveMph));
 }
 
 function updateCoordinatesAndMetricsCards(nowMs,targetLat,targetLon,targetStopName,speedMph,bearingDeg,distTraveledMiles,targetArrivalMs){
-if(isSmallViewport()||journeyFinished)return;
+if((isSmallViewport()&&!document.body.classList.contains("hhq-admin"))||journeyFinished)return;
 const sLat=currentSantaPos[0];
 const sLon=currentSantaPos[1];
 
@@ -11610,6 +11610,9 @@ if(p!==null)targetChaseOrbitPitch=Math.max(0.02,Math.min(1.52,parseFloat(p)));
 body:not(.hhq-stops-ok) #stopsSettingsCard,body:not(.hhq-stops-ok) #stopsPanel{display:none!important}
 body:not(.hhq-admin) #simSettingsCard{display:none!important}
 body.hhq-admin-map #countdownScreen,body.hhq-admin-map #northPolePretrackingMap{display:none!important}
+body.hhq-admin-map #panel{display:block!important}
+body.hhq-admin-map .hud-cards-container{display:grid!important}
+body.hhq-admin .hud-cards-container:not(.finished-layout) #informationCard,body.hhq-admin .hud-cards-container:not(.finished-layout) #coordinatesCard,body.hhq-admin .hud-cards-container:not(.finished-layout) #metricsCard{display:flex!important}
 #adminTools[hidden],#adminLocked[hidden]{display:none!important}
 </style>
 <script>
@@ -11626,6 +11629,12 @@ function sync(){
 var b=document.body.classList,ok=window.hhqStopsAllowed();
 b.toggle("hhq-admin",admin);b.toggle("hhq-stops-ok",ok);
 if(!ok&&$("stopsPanel").classList.contains("open"))$("stopsClose").click();
+if(admin&&!journeyStarted&&document.body.classList.contains("hhq-admin-map")){
+var first=SCHEDULE_STOPS[0].name,eta=ROUTE_ARRIVAL_MS[0];
+updateCoordinatesAndMetricsCards(getTrackerNow(),NORTH_POLE_LAT,NORTH_POLE_LON,WORKSHOP_NAME,0,180,0,LAUNCH_TIME);
+setTextIfChanged(headedForEl,"headedFor",first);
+setTextIfChanged(arrivalCountdownEl,"arrivalCountdown",new Date(eta).toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}));
+}
 $("adminLocked").hidden=admin;$("adminTools").hidden=!admin;
 }
 function setMap(on){document.body.classList.toggle("hhq-admin-map",on);$("adminMap").textContent=on?"Hide map":"Show map";window.dispatchEvent(new Event("resize"))}
