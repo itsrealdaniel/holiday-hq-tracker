@@ -6290,10 +6290,94 @@ return cachedSoftwareGpu;
 function isLiteGraphicsDevice(){
 return isMobileOrTouchDevice()||isSoftwareGpu();
 }
-function getGlobePixelRatio(){
+// OBS browser source (streaming): detected so the tracker can stop drawing while the source is hidden.
+let cachedObsSource=null;
+function isObsBrowserSource(){
+if(cachedObsSource!==null)return cachedObsSource;
+cachedObsSource=false;
+try{
+if(window.obsstudio||/\bOBS\//.test(navigator.userAgent||""))cachedObsSource=true;
+else if(window.top&&window.top!==window&&window.top.obsstudio)cachedObsSource=true;
+}catch(e){}
+if(cachedObsSource&&document.documentElement)document.documentElement.classList.add("hhq-obs");
+return cachedObsSource;
+}
+let obsSourceHidden=false;
+(function watchObsSourceVisibility(){
+if(!isObsBrowserSource())return;
+const onVis=ev=>{if(ev&&ev.detail&&typeof ev.detail.visible==="boolean")obsSourceHidden=!ev.detail.visible;};
+window.addEventListener("obsSourceVisibleChanged",onVis);
+try{if(window.top&&window.top!==window)window.top.addEventListener("obsSourceVisibleChanged",onVis);}catch(e){}
+})();
+
+// Globe resolution: starts at the best value for the device and is then tuned live by
+// tickAdaptiveResolution() so the picture stays smooth with or without a graphics card.
+let adaptivePixelRatio=null;
+function getGlobePixelRatioBounds(){
 const dpr=window.devicePixelRatio||1;
-if(isSoftwareGpu())return Math.min(dpr,0.6);
-return isMobileOrTouchDevice()?Math.min(dpr,0.8):Math.min(dpr,2.2);
+if(isSoftwareGpu()){
+const w=window.innerWidth||1280,h=window.innerHeight||720;
+const start=Math.max(0.3,Math.min(0.6,Math.sqrt(420000/(w*h))));
+return{min:0.3,max:Math.min(dpr,1),start:Math.min(dpr,start)};
+}
+if(isMobileOrTouchDevice())return{min:Math.min(dpr,0.55),max:Math.min(dpr,0.8),start:Math.min(dpr,0.8)};
+return{min:Math.min(dpr,0.6),max:Math.min(dpr,2.2),start:Math.min(dpr,2.2)};
+}
+function getGlobePixelRatio(){
+const b=getGlobePixelRatioBounds();
+if(adaptivePixelRatio===null)adaptivePixelRatio=b.start;
+adaptivePixelRatio=Math.max(b.min,Math.min(b.max,adaptivePixelRatio));
+return adaptivePixelRatio;
+}
+const adaptRes={t0:0,frames:0,cap:0,bad:0,good:0,skip:false,blockUntil:0,backoff:20000,lastUpAt:-1e9,lastUpFrom:0};
+function tickAdaptiveResolution(nowPerf,frameMs){
+if(!globeRenderer||document.hidden||!loaderDismissed||frameMs>1000){adaptRes.t0=0;adaptRes.skip=false;return;}
+if(!adaptRes.t0){adaptRes.t0=nowPerf;adaptRes.frames=0;adaptRes.skip=false;return;}
+adaptRes.frames++;
+const span=nowPerf-adaptRes.t0;
+if(span<2000)return;
+const fps=adaptRes.frames*1000/span;
+const skipped=adaptRes.skip;
+adaptRes.t0=nowPerf;adaptRes.frames=0;adaptRes.skip=false;
+// Windows where map images were being sent to the graphics card say nothing about resolution.
+if(skipped)return;
+if(fps>adaptRes.cap)adaptRes.cap=fps;
+const soft=isSoftwareGpu();
+const target=(!soft&&adaptRes.cap>34)?60:30;
+const low=soft?25:target*0.8;
+const high=soft?42:target*0.93;
+const b=getGlobePixelRatioBounds();
+const cur=getGlobePixelRatio();
+let next=cur;
+if(fps<low){
+adaptRes.good=0;
+if(++adaptRes.bad>=2){
+adaptRes.bad=0;
+if(nowPerf-adaptRes.lastUpAt<12000){
+next=adaptRes.lastUpFrom;
+adaptRes.blockUntil=nowPerf+adaptRes.backoff;
+adaptRes.backoff=Math.min(adaptRes.backoff*2,600000);
+}else next=cur*0.85;
+}
+}else if(fps>=high){
+adaptRes.bad=0;
+if(++adaptRes.good>=2&&nowPerf>adaptRes.blockUntil&&cur<b.max){
+adaptRes.good=0;
+adaptRes.lastUpAt=nowPerf;
+adaptRes.lastUpFrom=cur;
+next=cur*1.12;
+}
+}else{adaptRes.bad=0;adaptRes.good=0;}
+next=Math.max(b.min,Math.min(b.max,next));
+if(Math.abs(next-cur)>0.004){
+adaptivePixelRatio=next;
+globeRenderer.setPixelRatio(next);
+}
+}
+function getLocalPatchTilePx(mobileDevice){
+if(mobileDevice)return 192;
+const maxTex=(globeRenderer&&globeRenderer.capabilities&&globeRenderer.capabilities.maxTextureSize)||8192;
+return Math.max(192,Math.min(384,Math.floor(maxTex/23)));
 }
 function isLowMemoryOrMobileDevice(){
 const mem=(typeof navigator!=="undefined"&&navigator.deviceMemory)?navigator.deviceMemory:4;
@@ -6939,6 +7023,7 @@ initSnowFlakes();
 
 function setSnowEnabled(enabled){
 snowEnabled=Boolean(enabled);
+snowLayerHiddenForGlobe=false;
 if(!snowCanvas)return;
 if(snowEnabled){
 if(snowFlakes.length===0)initSnowFlakes();
@@ -6949,11 +7034,60 @@ if(snowCtx)snowCtx.clearRect(0,0,snowCanvas.width,snowCanvas.height);
 }
 }
 
+// Without a graphics card a second full-screen layer is expensive, so while the 3D globe is
+// showing the flakes are drawn inside the globe picture and the snow layer is switched off.
+let snowLayerHiddenForGlobe=false;
+let snowGl=null;
+function snowDrawsInsideGlobe(){
+return isSoftwareGpu()&&!!globeRenderer&&!is2dViewActive&&!globeCoveredByScreen&&typeof THREE!=="undefined";
+}
+function drawSnowInsideGlobe(){
+if(!snowEnabled||!snowCanvas||!snowFlakes.length||!snowDrawsInsideGlobe())return;
+const w=snowCanvas.width,h=snowCanvas.height,n=snowFlakes.length;
+if(!snowGl||snowGl.n!==n){
+const geo=new THREE.BufferGeometry();
+geo.setAttribute("position",new THREE.BufferAttribute(new Float32Array(n*3),3));
+const sizes=new Float32Array(n),alphas=new Float32Array(n);
+for(let i=0;i<n;i++){sizes[i]=snowFlakes[i].r*2;alphas[i]=snowFlakes[i].alpha;}
+geo.setAttribute("aSize",new THREE.BufferAttribute(sizes,1));
+geo.setAttribute("aAlpha",new THREE.BufferAttribute(alphas,1));
+const mat=new THREE.ShaderMaterial({
+uniforms:{uScale:{value:1}},
+transparent:true,depthTest:false,depthWrite:false,
+vertexShader:"attribute float aSize;attribute float aAlpha;uniform float uScale;varying float vA;void main(){vA=aAlpha;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_PointSize=max(1.6,aSize*uScale);}",
+fragmentShader:"varying float vA;void main(){float d=length(gl_PointCoord-0.5);float a=smoothstep(0.5,0.25,d)*vA;if(a<0.01)discard;gl_FragColor=vec4(1.0,1.0,1.0,a);}"
+});
+const pts=new THREE.Points(geo,mat);
+pts.frustumCulled=false;
+const scene=new THREE.Scene();
+scene.add(pts);
+snowGl={n,geo,mat,scene,cam:new THREE.OrthographicCamera(0,w,0,h,-1,1),w:0,h:0};
+}
+if(snowGl.w!==w||snowGl.h!==h){
+snowGl.w=w;snowGl.h=h;
+snowGl.cam.right=w;snowGl.cam.bottom=h;
+snowGl.cam.updateProjectionMatrix();
+}
+const posAttr=snowGl.geo.attributes.position;
+const arr=posAttr.array;
+for(let i=0;i<n;i++){arr[i*3]=snowFlakes[i].x;arr[i*3+1]=snowFlakes[i].y;}
+posAttr.needsUpdate=true;
+snowGl.mat.uniforms.uScale.value=globeRenderer.getPixelRatio();
+const prevAutoClear=globeRenderer.autoClear;
+globeRenderer.autoClear=false;
+globeRenderer.render(snowGl.scene,snowGl.cam);
+globeRenderer.autoClear=prevAutoClear;
+}
 function updateAndDrawSnow(dt){
 if(!snowEnabled||!snowCtx||!snowCanvas)return;
 const w=snowCanvas.width;
 const h=snowCanvas.height;
-snowCtx.clearRect(0,0,w,h);
+const inGlobe=snowDrawsInsideGlobe();
+if(inGlobe!==snowLayerHiddenForGlobe){
+snowLayerHiddenForGlobe=inGlobe;
+snowCanvas.style.display=inGlobe?"none":"block";
+}
+if(!inGlobe)snowCtx.clearRect(0,0,w,h);
 for(let i=0;i<snowFlakes.length;i++){
 const f=snowFlakes[i];
 f.y+=f.vy*dt;
@@ -6961,6 +7095,7 @@ f.x+=f.vx*dt;
 if(f.y>h+4){f.y=-4;f.x=Math.random()*w;}
 if(f.x>w+4)f.x=-4;
 else if(f.x<-4)f.x=w+4;
+if(inGlobe)continue;
 snowCtx.fillStyle=`rgba(255,255,255,${f.alpha.toFixed(2)})`;
 snowCtx.beginPath();
 snowCtx.arc(f.x,f.y,f.r,0,Math.PI*2);
@@ -9148,7 +9283,7 @@ const targetZ=mobileDevice?7:9;
 const halfSpan=mobileDevice?4:9;
 const n=1<<targetZ;
 const centerTile=latLonToTileXY(lat,lon,targetZ);
-const tilePx=mobileDevice?192:384;
+const tilePx=getLocalPatchTilePx(mobileDevice);
 
 for(let dy=-halfSpan;dy<=halfSpan;dy++){
 for(let dx=-halfSpan;dx<=halfSpan;dx++){
@@ -9293,7 +9428,7 @@ return;
 }
 activeLocalPatchKey=patchKey;
 
-const tilePx=mobileDevice?192:384;
+const tilePx=getLocalPatchTilePx(mobileDevice);
 const targetW=gridSize*tilePx;
 const targetH=gridSize*tilePx;
 if(localDetailCanvas.width!==targetW||localDetailCanvas.height!==targetH){
@@ -10342,16 +10477,23 @@ if(globeTargetLat>=85||globeTargetLat<=-85)globeVelLat=0;
 }
 
 const nowMs=performance.now();
-const texUploadInterval=isLiteGraphicsDevice()?140:60;
-if(earthTextureNeedsUpload&&earthDynamicTexture&&(!loaderDismissed||(nowMs-lastEarthTextureUploadTime)>texUploadInterval)){
+// Sending a whole map image to the graphics card stalls drawing, so new tiles are sent in
+// batches (never both images in one frame) instead of many times a second.
+const softGpuNow=isSoftwareGpu();
+const texUploadInterval=loaderDismissed?(softGpuNow?900:(isLiteGraphicsDevice()?320:220)):(softGpuNow?450:120);
+let uploadedTexThisFrame=false;
+if(earthTextureNeedsUpload&&earthDynamicTexture&&(nowMs-lastEarthTextureUploadTime)>texUploadInterval){
 earthDynamicTexture.needsUpdate=true;
 earthTextureNeedsUpload=false;
 lastEarthTextureUploadTime=nowMs;
+uploadedTexThisFrame=true;
+adaptRes.skip=true;
 }
-if(localDetailNeedsUpload&&localDetailTexture&&(!loaderDismissed||(nowMs-lastLocalDetailUploadTime)>texUploadInterval)){
+if(!uploadedTexThisFrame&&localDetailNeedsUpload&&localDetailTexture&&(nowMs-lastLocalDetailUploadTime)>texUploadInterval){
 localDetailTexture.needsUpdate=true;
 localDetailNeedsUpload=false;
 lastLocalDetailUploadTime=nowMs;
+adaptRes.skip=true;
 }
 
 const rotRate=globeIsDragging?28:(following?18:(finishZoomOutActive?6.5:11));
@@ -10704,6 +10846,7 @@ slot.visible=false;
 }
 
 globeRenderer.render(globeScene,globeCamera);
+drawSnowInsideGlobe();
 }
 
 // ============================================================================
@@ -11197,6 +11340,7 @@ function syncTrackerStateToClock(){
 updateTopWorldClocks();
 if(isSimulatedTimeActive)updateSimulatedClockReadout();
 const cycle=getAnnualCycleInfo();
+globeCoveredByScreen=(cycle.phase==="countdown"||cycle.phase==="pretracking");
 PREPARATION_START=cycle.preparationStart;
 LAUNCH_TIME=cycle.launchTime;
 FINISH_TIME=cycle.finishTime;
@@ -11274,9 +11418,14 @@ previousCyclePhase=cycle.phase;
 // ============================================================================
 // MAIN ANIMATION LOOP
 // ============================================================================
+// The countdown and North Pole screens fully cover the globe: it is then drawn once a second
+// (to stay ready) instead of every frame. A hidden OBS source draws nothing at all.
+let globeCoveredByScreen=false;
+let lastCoveredGlobeFrameMs=0;
 function animateTrackerLoop(nowPerf){
 requestAnimationFrame(animateTrackerLoop);
 try{
+const rawFrameMs=nowPerf-lastFrameTime;
 const dt=Math.min(0.05,Math.max(0.001,(nowPerf-lastFrameTime)/1000));
 lastFrameTime=nowPerf;
 
@@ -11290,11 +11439,19 @@ smoothedCamLon+=dLon*camLerp;
 }
 
 if(is2dViewActive||!globeRenderer){
-updateLeaflet2dMap();
-}else{
+if(!obsSourceHidden)updateLeaflet2dMap();
+}else if(obsSourceHidden){
+// nothing to draw
+}else if(globeCoveredByScreen){
+if(nowPerf-lastCoveredGlobeFrameMs>1000){
+lastCoveredGlobeFrameMs=nowPerf;
 update3DGlobeFrame(currentSantaPos[0],currentSantaPos[1],dt);
 }
-updateAndDrawSnow(dt);
+}else{
+update3DGlobeFrame(currentSantaPos[0],currentSantaPos[1],dt);
+tickAdaptiveResolution(nowPerf,rawFrameMs);
+}
+if(!obsSourceHidden)updateAndDrawSnow(dt);
 tickAdaptiveLoadingScreen(nowPerf);
 }catch(loopErr){
 console.warn("Animation frame skipped:",loopErr);
