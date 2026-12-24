@@ -6699,8 +6699,8 @@ if(leafletMap||!leaflet2dContainer||typeof L==="undefined")return;
 
 try{
 const mobileDevice=isMobileOrTouchDevice();
-const tileScaleParam=mobileDevice?"":"&scale=2";
-const keepBuf=mobileDevice?2:4;
+const tileScaleParam=(mobileDevice||isObsSource())?"":"&scale=2";
+const keepBuf=mobileDevice&&!isObsSource()?2:4;
 
 leafletMap=L.map(leaflet2dContainer,{
 center:[NORTH_POLE_LAT,0],
@@ -6719,6 +6719,8 @@ subdomains:["0","1","2","3"],
 maxZoom:mobileDevice?19:21,
 maxNativeZoom:mobileDevice?19:21,
 keepBuffer:keepBuf,
+updateWhenIdle:false,
+updateInterval:100,
 attribution:"2D Leaflet Satellite &copy; Google / Esri"
 });
 
@@ -6727,6 +6729,8 @@ subdomains:["0","1","2","3"],
 maxZoom:mobileDevice?19:21,
 maxNativeZoom:mobileDevice?19:21,
 keepBuffer:keepBuf,
+updateWhenIdle:false,
+updateInterval:100,
 attribution:"2D Leaflet Hybrid Satellite &copy; Google / Esri"
 });
 
@@ -6735,6 +6739,8 @@ subdomains:["0","1","2","3"],
 maxZoom:mobileDevice?19:21,
 maxNativeZoom:mobileDevice?19:21,
 keepBuffer:keepBuf,
+updateWhenIdle:false,
+updateInterval:100,
 attribution:"2D Leaflet Plain Hybrid &copy; Google"
 });
 
@@ -8637,7 +8643,7 @@ let activeLocalPatchBounds=null;
 const localTileCache=new Map();
 const LOCAL_TILE_CACHE_MAX=isLiteGraphicsDevice()?120:900;
 let localPatchInFlight=0;
-const LOCAL_PATCH_MAX_CONCURRENT=isLiteGraphicsDevice()?10:36;
+const LOCAL_PATCH_MAX_CONCURRENT=isLiteGraphicsDevice()&&!isObsSource()?10:36;
 
 const BASE_DESKTOP_ZOOM_DISTANCE=1.0036;
 const PREV_DESKTOP_ZOOM_DISTANCE=1.0+((BASE_DESKTOP_ZOOM_DISTANCE-1.0)*Math.pow(0.86,3.5));
@@ -8765,7 +8771,7 @@ let cachedMaxAnisotropy=8;
 
 const baseTileQueue=[];
 let baseTileInFlight=0;
-const BASE_MAX_CONCURRENT=isLiteGraphicsDevice()?12:32;
+const BASE_MAX_CONCURRENT=isLiteGraphicsDevice()&&!isObsSource()?12:32;
 
 const supportsImageBitmap=typeof createImageBitmap==="function";
 function loadDecodedTileImage(url,onSuccess,onError){
@@ -11681,6 +11687,12 @@ if(/iPhone|iPod/.test(navigator.userAgent))document.documentElement.classList.ad
 </script>
 <script>
 if(isObsSource())document.documentElement.classList.add("hhq-soft");
+</script>
+<script>
+// Open the tile server connections early.
+for(let i=0;i<4;i++){const l=document.createElement("link");l.rel="preconnect";l.href="https://mt"+i+".google.com";document.head.appendChild(l);}
+// In OBS, refresh the timer and gift counter 10 times a second even if the map is drawing slowly.
+if(isObsSource())setInterval(syncTrackerStateToClock,100);
 </script>
 </body>
 </html>
