@@ -6974,7 +6974,7 @@ if(snowCtx)snowCtx.clearRect(0,0,snowCanvas.width,snowCanvas.height);
 }
 
 function updateAndDrawSnow(dt){
-if(!snowEnabled||!snowCtx||!snowCanvas)return;
+if(!snowEnabled||!snowCtx||!snowCanvas||isObsSource())return;
 const w=snowCanvas.width;
 const h=snowCanvas.height;
 snowCtx.clearRect(0,0,w,h);
@@ -11686,7 +11686,7 @@ html.hhq-ios #coordinatesCard#coordinatesCard,html.hhq-ios #metricsCard#metricsC
 if(/iPhone|iPod/.test(navigator.userAgent))document.documentElement.classList.add("hhq-ios");
 </script>
 <script>
-if(isObsSource())document.documentElement.classList.add("hhq-soft");
+if(isObsSource()){document.documentElement.classList.add("hhq-soft");document.getElementById("snowCanvas").style.display="none";}
 </script>
 <script>
 // Open the tile server connections early.
