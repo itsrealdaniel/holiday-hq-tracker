@@ -9693,7 +9693,7 @@ globeScene.add(earthBounceLight);
 // On mobile devices, cap base texture at 4096x2048 (32 MB) while high-detail zoomed-in
 // tiles still stream crisply via the local surface patch!
 const maxTexSize=globeRenderer.capabilities.maxTextureSize||4096;
-const baseW=mobileDevice?Math.min(4096,maxTexSize):(lowMem?Math.min(8192,maxTexSize):Math.min(12288,maxTexSize));
+const baseW=(mobileDevice||isObsSource())?Math.min(4096,maxTexSize):(lowMem?Math.min(8192,maxTexSize):Math.min(12288,maxTexSize));
 const baseH=baseW/2;
 
 ["satellite","hybrid","plain"].forEach(sKey=>{
@@ -9834,7 +9834,7 @@ earthGroup.add(earthMesh);
 northPoleIslandMesh=createNorthPoleIsland3DMesh();
 earthGroup.add(northPoleIslandMesh);
 
-const initialPatchDim=mobileDevice?2496:7200;
+const initialPatchDim=(mobileDevice||isObsSource())?2496:7200;
 localDetailCanvas=document.createElement("canvas");
 localDetailCanvas.width=initialPatchDim;
 localDetailCanvas.height=initialPatchDim;
@@ -10367,7 +10367,7 @@ if(globeTargetLat>=85||globeTargetLat<=-85)globeVelLat=0;
 }
 
 const nowMs=performance.now();
-const texUploadInterval=isLiteGraphicsDevice()?140:60;
+const texUploadInterval=isObsSource()?500:(isLiteGraphicsDevice()?250:150);
 if(earthTextureNeedsUpload&&earthDynamicTexture&&(!loaderDismissed||(nowMs-lastEarthTextureUploadTime)>texUploadInterval)){
 earthDynamicTexture.needsUpdate=true;
 earthTextureNeedsUpload=false;
