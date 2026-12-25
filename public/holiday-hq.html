@@ -10380,7 +10380,7 @@ lastLocalDetailUploadTime=nowMs;
 }
 
 const rotRate=globeIsDragging?28:(following?18:(finishZoomOutActive?6.5:11));
-const lerpSpeed=1-Math.exp(-dt*rotRate);
+const lerpSpeed=(isObsSource()&&following&&!globeIsDragging&&!finishZoomOutActive)?1:1-Math.exp(-dt*rotRate);
 let lonDiff=((globeTargetLon-globeRotLon+540)%360)-180;
 globeRotLon+=lonDiff*lerpSpeed;
 globeRotLat+=(globeTargetLat-globeRotLat)*lerpSpeed;
@@ -11312,7 +11312,7 @@ syncTrackerStateToClock();
 tuneRenderQuality(nowPerf);
 
 if(journeyStarted&&!journeyFinished&&following){
-const camLerp=1-Math.exp(-dt*18);
+const camLerp=isObsSource()?1:1-Math.exp(-dt*18);
 smoothedCamLat+=(currentSantaPos[0]-smoothedCamLat)*camLerp;
 let dLon=((currentSantaPos[1]-smoothedCamLon+540)%360)-180;
 smoothedCamLon+=dLon*camLerp;
@@ -11693,6 +11693,22 @@ if(isObsSource()){document.documentElement.classList.add("hhq-soft");document.ge
 for(let i=0;i<4;i++){const l=document.createElement("link");l.rel="preconnect";l.href="https://mt"+i+".google.com";document.head.appendChild(l);}
 // In OBS, keep the timer and gift counter updating if map frames stall.
 if(isObsSource())setInterval(function(){if(performance.now()-perfLast>150)syncTrackerStateToClock()},100);
+</script>
+<script>
+// Add ?fps to the end of the address to show a frame-rate readout.
+if(/[?&]fps\b/.test(location.search)){
+const box=document.createElement("div");
+box.style.cssText="position:fixed;left:8px;bottom:8px;z-index:99999;background:#000;color:#0f0;font:16px monospace;padding:6px 10px;pointer-events:none";
+document.body.appendChild(box);
+let gpu="no WebGL";
+try{const g=document.createElement("canvas").getContext("webgl"),e=g.getExtension("WEBGL_debug_renderer_info");gpu=g.getParameter(e?e.UNMASKED_RENDERER_WEBGL:g.RENDERER)}catch(e){}
+let n=0,last=performance.now(),start=last,worst=0;
+(function tick(t){
+n++;worst=Math.max(worst,t-last);last=t;
+if(t-start>=1000){box.textContent=Math.round(n*1000/(t-start))+" fps | slowest frame "+Math.round(worst)+" ms | "+gpu;n=0;worst=0;start=t}
+requestAnimationFrame(tick);
+})(last);
+}
 </script>
 </body>
 </html>
