@@ -5439,7 +5439,7 @@ button:active,.seg-option-btn:active{transform:scale(.97)}
 #globe3dContainer canvas,#globe3dMarkersLayer,#globe3dContainer>div{will-change:transform;backface-visibility:hidden;-webkit-backface-visibility:hidden}
 @media (pointer:coarse),(max-width:820px){#globe3dContainer canvas{image-rendering:crisp-edges;image-rendering:pixelated}}
 @media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important;animation-duration:.01ms!important;scroll-behavior:auto!important}}
-html.hhq-soft *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important;text-shadow:none!important;transition:none!important}
+html.hhq-soft *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 html.hhq-soft #globe3dContainer canvas,html.hhq-soft #globe3dMarkersLayer,html.hhq-soft #globe3dContainer>div{will-change:auto}
 #langSelect{width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);font-size:14px;appearance:auto}
 </style>
@@ -6273,8 +6273,6 @@ let cachedSoftwareGpu=null;
 function isSoftwareGpu(){
 if(cachedSoftwareGpu!==null)return cachedSoftwareGpu;
 cachedSoftwareGpu=false;
-// OBS sources are always treated as software rendered (hardware acceleration may be off).
-if(isObsSource()){cachedSoftwareGpu=true;document.documentElement.classList.add("hhq-soft");return true;}
 try{
 const c=document.createElement("canvas");
 const gl=c.getContext("webgl")||c.getContext("experimental-webgl");
@@ -6302,7 +6300,7 @@ if(gap<=0||gap>250)return;
 perfSum+=gap;perfCount++;
 if(perfCount<90)return;
 const avg=perfSum/perfCount;perfSum=0;perfCount=0;
-if(is2dViewActive||!globeRenderer||now-perfChanged<4000)return;
+if(is2dViewActive||!globeRenderer||now-perfChanged<(isObsSource()?15000:4000))return;
 let next=adaptiveScale;
 if(avg>40)next=Math.max(0.5,adaptiveScale-0.15);
 else if(avg<19)next=Math.min(1,adaptiveScale+0.1);
@@ -6310,7 +6308,6 @@ if(next!==adaptiveScale){adaptiveScale=next;perfChanged=now;handleResponsiveGlob
 }
 function getGlobePixelRatio(){
 const dpr=window.devicePixelRatio||1;
-if(isObsSource())return Math.min(dpr,0.5)*adaptiveScale;
 if(isSoftwareGpu())return Math.min(dpr,0.6)*adaptiveScale;
 const cap=isMobileOrTouchDevice()?0.8:(isObsSource()?1:1.5);
 return Math.min(dpr,cap)*adaptiveScale;
@@ -6870,7 +6867,7 @@ leafletGiftMarkers.push(gMarker);
 
 if(following&&journeyStarted&&!journeyFinished){
 const size=leafletMap.getSize(),at=leafletMap.latLngToContainerPoint([sLat,sLon]);
-if(Math.abs(at.x-size.x/2)>1.5||Math.abs(at.y-size.y/2)>1.5)leafletMap.setView([sLat,sLon],leafletMap.getZoom(),{animate:false});
+if(Math.abs(at.x-size.x/2)>0.5||Math.abs(at.y-size.y/2)>0.5)leafletMap.setView([sLat,sLon],leafletMap.getZoom(),{animate:false});
 }
 }
 
@@ -6977,7 +6974,6 @@ if(snowCtx)snowCtx.clearRect(0,0,snowCanvas.width,snowCanvas.height);
 }
 
 function updateAndDrawSnow(dt){
-if(isObsSource()){if(snowCanvas)snowCanvas.style.display="none";return;}
 if(!snowEnabled||!snowCtx||!snowCanvas)return;
 const w=snowCanvas.width;
 const h=snowCanvas.height;
@@ -8647,7 +8643,7 @@ let activeLocalPatchBounds=null;
 const localTileCache=new Map();
 const LOCAL_TILE_CACHE_MAX=isLiteGraphicsDevice()?120:900;
 let localPatchInFlight=0;
-const LOCAL_PATCH_MAX_CONCURRENT=isObsSource()?6:(isLiteGraphicsDevice()?10:36);
+const LOCAL_PATCH_MAX_CONCURRENT=isObsSource()?16:(isLiteGraphicsDevice()?10:36);
 
 const BASE_DESKTOP_ZOOM_DISTANCE=1.0036;
 const PREV_DESKTOP_ZOOM_DISTANCE=1.0+((BASE_DESKTOP_ZOOM_DISTANCE-1.0)*Math.pow(0.86,3.5));
@@ -8775,7 +8771,7 @@ let cachedMaxAnisotropy=8;
 
 const baseTileQueue=[];
 let baseTileInFlight=0;
-const BASE_MAX_CONCURRENT=isObsSource()?6:(isLiteGraphicsDevice()?12:32);
+const BASE_MAX_CONCURRENT=isObsSource()?16:(isLiteGraphicsDevice()?12:32);
 
 const supportsImageBitmap=typeof createImageBitmap==="function";
 function loadDecodedTileImage(url,onSuccess,onError){
@@ -9177,7 +9173,7 @@ const targetZ=mobileDevice?7:9;
 const halfSpan=mobileDevice?4:9;
 const n=1<<targetZ;
 const centerTile=latLonToTileXY(lat,lon,targetZ);
-const tilePx=isObsSource()?128:(mobileDevice?192:384);
+const tilePx=mobileDevice?192:384;
 
 for(let dy=-halfSpan;dy<=halfSpan;dy++){
 for(let dx=-halfSpan;dx<=halfSpan;dx++){
@@ -9322,7 +9318,7 @@ return;
 }
 activeLocalPatchKey=patchKey;
 
-const tilePx=isObsSource()?128:(mobileDevice?192:384);
+const tilePx=mobileDevice?192:384;
 const targetW=gridSize*tilePx;
 const targetH=gridSize*tilePx;
 if(localDetailCanvas.width!==targetW||localDetailCanvas.height!==targetH){
@@ -9546,7 +9542,7 @@ earthBounceLight.intensity=0.20+daylightFactor*0.09+journeyShimmer*0.24;
 // ============================================================================
 function createUltraDeepSpaceStarfield(){
 const mobileDevice=isLiteGraphicsDevice();
-const totalStarVerts=isObsSource()?6000:(mobileDevice?24000:200000);
+const totalStarVerts=mobileDevice?24000:200000;
 const positions=new Float32Array(totalStarVerts*3);
 const colors=new Float32Array(totalStarVerts*3);
 
@@ -9697,7 +9693,7 @@ globeScene.add(earthBounceLight);
 // On mobile devices, cap base texture at 4096x2048 (32 MB) while high-detail zoomed-in
 // tiles still stream crisply via the local surface patch!
 const maxTexSize=globeRenderer.capabilities.maxTextureSize||4096;
-const baseW=isObsSource()?Math.min(2048,maxTexSize):mobileDevice?Math.min(4096,maxTexSize):(lowMem?Math.min(8192,maxTexSize):Math.min(12288,maxTexSize));
+const baseW=mobileDevice?Math.min(4096,maxTexSize):(lowMem?Math.min(8192,maxTexSize):Math.min(12288,maxTexSize));
 const baseH=baseW/2;
 
 ["satellite","hybrid","plain"].forEach(sKey=>{
@@ -9822,7 +9818,7 @@ if(uIsPlainMap < 0.5){
 };
 }
 
-const sphereSegs=isObsSource()?80:(mobileDevice?128:256);
+const sphereSegs=mobileDevice?128:256;
 const earthGeo=new THREE.SphereGeometry(1.0,sphereSegs,sphereSegs);
 const earthMat=new THREE.MeshBasicMaterial({
 map:earthDynamicTexture,
@@ -9838,7 +9834,7 @@ earthGroup.add(earthMesh);
 northPoleIslandMesh=createNorthPoleIsland3DMesh();
 earthGroup.add(northPoleIslandMesh);
 
-const initialPatchDim=isObsSource()?1664:mobileDevice?2496:7200;
+const initialPatchDim=mobileDevice?2496:7200;
 localDetailCanvas=document.createElement("canvas");
 localDetailCanvas.width=initialPatchDim;
 localDetailCanvas.height=initialPatchDim;
@@ -10371,7 +10367,7 @@ if(globeTargetLat>=85||globeTargetLat<=-85)globeVelLat=0;
 }
 
 const nowMs=performance.now();
-const texUploadInterval=isObsSource()?600:(isLiteGraphicsDevice()?140:60);
+const texUploadInterval=isLiteGraphicsDevice()?140:60;
 if(earthTextureNeedsUpload&&earthDynamicTexture&&(!loaderDismissed||(nowMs-lastEarthTextureUploadTime)>texUploadInterval)){
 earthDynamicTexture.needsUpdate=true;
 earthTextureNeedsUpload=false;
@@ -11308,8 +11304,6 @@ previousCyclePhase=cycle.phase;
 // ============================================================================
 function animateTrackerLoop(nowPerf){
 requestAnimationFrame(animateTrackerLoop);
-// OBS: draw at most 30 frames a second so the CPU is not saturated.
-if(isObsSource()&&nowPerf-lastFrameTime<31)return;
 try{
 const dt=Math.min(0.05,Math.max(0.001,(nowPerf-lastFrameTime)/1000));
 lastFrameTime=nowPerf;
@@ -11697,9 +11691,8 @@ if(isObsSource())document.documentElement.classList.add("hhq-soft");
 <script>
 // Open the tile server connections early.
 for(let i=0;i<4;i++){const l=document.createElement("link");l.rel="preconnect";l.href="https://mt"+i+".google.com";document.head.appendChild(l);}
-// In OBS, refresh the timer and gift counter 10 times a second even if the map is drawing slowly.
-if(isObsSource())setInterval(syncTrackerStateToClock,100);
+// In OBS, keep the timer and gift counter updating if map frames stall.
+if(isObsSource())setInterval(function(){if(performance.now()-perfLast>150)syncTrackerStateToClock()},100);
 </script>
 </body>
 </html>
-
