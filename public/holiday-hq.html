@@ -5451,7 +5451,7 @@ html.hhq-soft #globe3dContainer canvas,html.hhq-soft #globe3dMarkersLayer,html.h
 .prep-launch-timer .cd-lbl{font-size:8.5px;margin-top:2px;letter-spacing:.08em}
 .prep-launch-timer{display:flex;justify-content:center;align-items:flex-start}
 @media (max-width:860px){.village-countdown-clock .cd-lbl{font-size:10px;margin-top:5px}}
-</style></head>
+</style><style>html.hhq-pixel #globe3dContainer canvas{image-rendering:pixelated}</style></head>
 <body>
 
 <!-- 99% Black (1% Transparent) Map-Only Loading Screen -->
@@ -6306,7 +6306,16 @@ if(avg>40)next=Math.max(0.5,adaptiveScale-0.15);
 else if(avg<19)next=Math.min(1,adaptiveScale+0.1);
 if(next!==adaptiveScale){adaptiveScale=next;perfChanged=now;handleResponsiveGlobeResize();}
 }
+// Pixel look: on in OBS and software rendering. ?pixel=3 or 4 for bigger blocks, ?pixel=0 for off.
+function getPixelBlockSize(){
+const m=/[?&]pixel=([0-4])\b/.exec(location.search);
+const n=m?Number(m[1]):((isObsSource()||isSoftwareGpu())?2:0);
+if(n>1)document.documentElement.classList.add("hhq-pixel");
+return n;
+}
 function getGlobePixelRatio(){
+const block=getPixelBlockSize();
+if(block>1)return 1/block;
 const dpr=window.devicePixelRatio||1;
 if(isSoftwareGpu())return Math.min(dpr,0.6)*adaptiveScale;
 const cap=isMobileOrTouchDevice()?0.8:(isObsSource()?1:1.5);
@@ -9635,7 +9644,7 @@ globeCamera.position.set(0,0,globeCameraDistance);
 try{
 const testCanvas=document.createElement("canvas");
 const glOpts={
-antialias:!mobileDevice,
+antialias:!mobileDevice&&getPixelBlockSize()<2,
 powerPreference:mobileDevice?"default":"high-performance",
 failIfMajorPerformanceCaveat:false
 };
@@ -9646,7 +9655,7 @@ if(!glCtx)throw new Error("WebGL unavailable");
 globeRenderer=new THREE.WebGLRenderer({powerPreference:"high-performance",
 canvas:testCanvas,
 context:glCtx,
-antialias:!mobileDevice,
+antialias:!mobileDevice&&getPixelBlockSize()<2,
 alpha:false,
 powerPreference:mobileDevice?"default":"high-performance",
 stencil:false,
