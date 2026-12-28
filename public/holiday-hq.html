@@ -9644,7 +9644,7 @@ globeCamera.position.set(0,0,globeCameraDistance);
 try{
 const testCanvas=document.createElement("canvas");
 const glOpts={
-antialias:!isMobileOrTouchDevice()&&getPixelBlockSize()<2,
+antialias:!mobileDevice&&getPixelBlockSize()<2,
 powerPreference:mobileDevice?"default":"high-performance",
 failIfMajorPerformanceCaveat:false
 };
@@ -9655,7 +9655,7 @@ if(!glCtx)throw new Error("WebGL unavailable");
 globeRenderer=new THREE.WebGLRenderer({powerPreference:"high-performance",
 canvas:testCanvas,
 context:glCtx,
-antialias:!isMobileOrTouchDevice()&&getPixelBlockSize()<2,
+antialias:!mobileDevice&&getPixelBlockSize()<2,
 alpha:false,
 powerPreference:mobileDevice?"default":"high-performance",
 stencil:false,
@@ -11317,6 +11317,14 @@ try{
 const dt=Math.min(0.05,Math.max(0.001,(nowPerf-lastFrameTime)/1000));
 lastFrameTime=nowPerf;
 
+// OBS/software: while Settings is open, redraw only 4 times a second so clicks get through.
+if(isObsSource()||isSoftwareGpu()){
+const menu=document.getElementById("info-popover");
+if(menu&&!menu.classList.contains("hidden")){
+if(nowPerf-(animateTrackerLoop.menuDraw||0)<250)return;
+animateTrackerLoop.menuDraw=nowPerf;
+}
+}
 syncTrackerStateToClock();
 tuneRenderQuality(nowPerf);
 
