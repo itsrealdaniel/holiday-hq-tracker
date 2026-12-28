@@ -6317,7 +6317,7 @@ function getGlobePixelRatio(){
 const block=getPixelBlockSize();
 if(block>1)return 1/block;
 const dpr=window.devicePixelRatio||1;
-if(isSoftwareGpu()||isObsSource())return Math.min(dpr,1)*adaptiveScale;
+if(isSoftwareGpu())return Math.min(dpr,0.5)*adaptiveScale;
 const cap=isMobileOrTouchDevice()?0.8:(isObsSource()?1:1.5);
 return Math.min(dpr,cap)*adaptiveScale;
 }
