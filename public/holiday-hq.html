@@ -8637,6 +8637,7 @@ plain:{canvas:null,ctx:null,tex:null,loadedKeys:new Set(),queuedKeys:new Set(),i
 };
 
 const sharedSolarUniforms={
+uZoomOut:{value:0},
 uSunDirWorld:{value:new THREE.Vector3(0.6,0.3,0.75).normalize()},
 uIsPlainMap:{value:0.0}
 };
@@ -8775,7 +8776,7 @@ const STOP_DESCENT_WINDOW_SEC=18.0;
 const STOP_CLIMB_WINDOW_SEC=18.0;
 let currentSantaAltitude=SANTA_TAKEOFF_START_ALTITUDE;
 
-const GLOBE_MAX_DISTANCE=10.5;
+const GLOBE_MAX_DISTANCE=160;
 let cachedMaxAnisotropy=8;
 
 const baseTileQueue=[];
@@ -9525,6 +9526,7 @@ _tmpWorldPt.copy(_tmpLocalPt).applyQuaternion(earthGroup.quaternion);
 sunDirectionalLight.position.copy(_tmpWorldPt);
 
 sharedSolarUniforms.uSunDirWorld.value.copy(_tmpWorldPt).normalize();
+if(window.__updateMoon)window.__updateMoon(nowMs);
 
 const santaLatRad=THREE.MathUtils.degToRad(currentSantaPos[0]);
 const declRad=THREE.MathUtils.degToRad(declinationDeg);
@@ -9591,7 +9593,7 @@ positions[i*3+1]=y;
 positions[i*3+2]=z;
 
 const mag=Math.pow(fastRand(),4.2);
-const baseLum=0.055+mag*0.28;
+const baseLum=0.075+mag*0.34;
 const tint=fastRand();
 if(tint<0.22){
 colors[i*3]=baseLum*0.84;
@@ -9613,7 +9615,7 @@ starGeo.setAttribute("position",new THREE.BufferAttribute(positions,3));
 starGeo.setAttribute("color",new THREE.BufferAttribute(colors,3));
 
 const starMat=new THREE.PointsMaterial({
-size:1.35,
+size:1.0,
 sizeAttenuation:false,
 vertexColors:true,
 transparent:true,
@@ -9625,8 +9627,73 @@ blending:THREE.AdditiveBlending
 const points=new THREE.Points(starGeo,starMat);
 points.frustumCulled=false;
 points.visible=false;
+
+// Extra layers on top of the fine star dust. Zoomed in, the dust fades out slowly and smoothly while
+// a faint set and a few big stars stay, so stars never pop off all at once.
+function makeStarLayer(n,size,lumMin,lumRange,fadeWithZoom,keepFraction){
+const pp=new Float32Array(n*3), cc=new Float32Array(n*3);
+for(let i=0;i<n;i++){
+const u=fastRand(), v=fastRand(), th=2*Math.PI*u, ph=Math.acos(2*v-1), r=60.0+fastRand()*24.0, sp=Math.sin(ph);
+pp[i*3]=r*sp*Math.cos(th); pp[i*3+1]=r*Math.cos(ph); pp[i*3+2]=r*sp*Math.sin(th);
+const l=lumMin+fastRand()*lumRange, t=fastRand();
+cc[i*3]=l*(t<0.2?0.85:(t>0.85?1.05:1)); cc[i*3+1]=l*(t>0.85?0.94:0.98); cc[i*3+2]=l*(t<0.2?1.08:(t>0.85?0.82:1));
+}
+const g=new THREE.BufferGeometry();
+g.setAttribute("position",new THREE.BufferAttribute(pp,3));
+g.setAttribute("color",new THREE.BufferAttribute(cc,3));
+const m=new THREE.PointsMaterial({size:size,sizeAttenuation:false,vertexColors:true,transparent:true,opacity:0.0,depthWrite:false,blending:THREE.AdditiveBlending});
+const pts=new THREE.Points(g,m);
+pts.frustumCulled=false;
+pts.onBeforeRender=function(){
+const base=points.userData.baseOpacity||0, f=points.userData.zoomFade||0;
+m.opacity=base*(fadeWithZoom?(1-f):(1-f*(1-keepFraction)));
+};
+return pts;
+}
+// faint stars that always stay (even fully zoomed in)
+points.add(makeStarLayer(mobileDevice?2500:9000,1.0,0.10,0.22,false,1.0));
+// many big pixel stars: fade away slowly when zooming in
+points.add(makeStarLayer(mobileDevice?500:2500,2.0,0.42,0.50,true,0));
+// Faint Milky Way: a soft, grainy diagonal band of dust that fades away when zoomed in, like a real night-sky photo.
+(function(){
+const n=mobileDevice?8000:70000;
+const pp=new Float32Array(n*3), cc=new Float32Array(n*3);
+const tiltX=1.05, tiltY=0.5, cX=Math.cos(tiltX), sX=Math.sin(tiltX), cY=Math.cos(tiltY), sY=Math.sin(tiltY);
+let made=0, guard=0;
+while(made<n&&guard<n*12){
+guard++;
+const th=fastRand()*Math.PI*2;
+// band width and brightness change along its length (a bright, wider core with darker rifts)
+const core=0.5+0.5*Math.cos(th-0.8);
+const sigma=0.07+0.11*core;
+const g=(fastRand()+fastRand()+fastRand()+fastRand()-2)*1.7; // roughly gaussian
+const b=g*sigma;
+const clump=0.55+0.45*Math.sin(th*7.0+b*23.0)*Math.sin(th*3.0-b*31.0+1.3);
+const dens=Math.exp(-(g*g)*0.5)*(0.35+0.65*core)*clump;
+if(fastRand()>dens)continue;
+let x=Math.cos(b)*Math.cos(th), y=Math.sin(b), z=Math.cos(b)*Math.sin(th);
+let y1=y*cX-z*sX, z1=y*sX+z*cX; y=y1; z=z1;
+let x2=x*cY+z*sY, z2=-x*sY+z*cY; x=x2; z=z2;
+const r=60.0+fastRand()*24.0;
+pp[made*3]=x*r; pp[made*3+1]=y*r; pp[made*3+2]=z*r;
+const l=(0.05+fastRand()*0.14)*(0.6+0.4*dens);
+cc[made*3]=l*1.02; cc[made*3+1]=l*0.98; cc[made*3+2]=l*0.93;
+made++;
+}
+const geo=new THREE.BufferGeometry();
+geo.setAttribute("position",new THREE.BufferAttribute(pp.subarray(0,made*3),3));
+geo.setAttribute("color",new THREE.BufferAttribute(cc.subarray(0,made*3),3));
+const mat=new THREE.PointsMaterial({size:1.0,sizeAttenuation:false,vertexColors:true,transparent:true,opacity:0.0,depthWrite:false,blending:THREE.AdditiveBlending});
+const mw=new THREE.Points(geo,mat);
+mw.frustumCulled=false;
+mw.onBeforeRender=function(){mat.opacity=(points.userData.baseOpacity||0)*(1-(points.userData.zoomFade||0));};
+points.add(mw);
+})();
+// a few big pixel stars that stay, only dimmed a little
+points.add(makeStarLayer(mobileDevice?40:250,2.0,0.45,0.45,false,0.4));
 return points;
 }
+
 
 function init3DHybridEarth(){
 if(!globe3dContainer||typeof THREE==="undefined")return;
@@ -9692,6 +9759,107 @@ sunDirectionalLight=new THREE.DirectionalLight(0xfff5e0,0.04);
 sunDirectionalLight.position.set(6,4,8);
 globeScene.add(sunDirectionalLight);
 
+// Tiny far-away sun: a flat pixel-art shine image (no disc, no 3D model), placed in the same direction as the real sunlight.
+(function(){
+  const N=32, c=document.createElement('canvas');c.width=c.height=N;
+  const x=c.getContext('2d');
+  const img=x.createImageData(N,N), d=img.data, mid=(N-1)/2;
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){
+    const dx=(i-mid)/mid, dy=(j-mid)/mid, r=Math.hypot(dx,dy);
+    if(r>=1){continue;}
+    // soft glow only: smooth falloff, no hard edge anywhere
+    const falloff=Math.pow(1-r,2.6);
+    // faint horizontal + vertical glint streaks
+    const streak=Math.max(Math.exp(-Math.abs(dy)*22),Math.exp(-Math.abs(dx)*22))*Math.pow(1-r,1.4)*0.55;
+    let a=Math.min(1,falloff*1.15+streak);
+    a=Math.round(a*7)/7; // few brightness steps = pixelated look
+    if(a<=0)continue;
+    const warm=Math.min(1,r*1.5); // almost-white core with a touch of yellow, turning golden yellow toward the edges
+    const k=(j*N+i)*4;
+    d[k]=255; d[k+1]=Math.round(252-warm*60); d[k+2]=Math.round(208-warm*165); d[k+3]=Math.round(a*255);
+  }
+  x.putImageData(img,0,0);
+  const tex=new THREE.CanvasTexture(c);
+  tex.magFilter=THREE.NearestFilter; tex.minFilter=THREE.NearestFilter; tex.generateMipmaps=false; tex.needsUpdate=true;
+  const sun=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,depthTest:true,sizeAttenuation:false,fog:false,toneMapped:false}));
+  sun.scale.set(0.035,0.035,1);
+  sun.frustumCulled=false;
+  globeScene.add(sun);
+  window.__sunSprite=sun;
+
+})();
+
+// ===== REAL-TIME MOON: real size (0.2727 Earth radii), real distance (~60 Earth radii), real position, real phase, always shows its near side =====
+(function(){
+const D2R=Math.PI/180, mod360=function(x){return ((x%360)+360)%360;};
+function makeFallbackMoonTexture(){
+const c=document.createElement('canvas');c.width=512;c.height=256;const x=c.getContext('2d');
+x.fillStyle='#8c8c8c';x.fillRect(0,0,512,256);
+let sd=424242;const rnd=function(){sd=(sd*1664525+1013904223)>>>0;return sd/4294967296;};
+for(let i=0;i<900;i++){const g=Math.floor(110+rnd()*60);x.fillStyle='rgba('+g+','+g+','+g+',0.18)';x.beginPath();x.arc(rnd()*512,rnd()*256,4+rnd()*22,0,6.2832);x.fill();}
+[[215,95,34],[262,80,30],[236,140,26],[290,112,20],[175,118,18]].forEach(function(m){x.fillStyle='rgba(70,72,76,0.55)';x.beginPath();x.arc(m[0],m[1],m[2],0,6.2832);x.fill();});
+for(let i=0;i<260;i++){const cx=rnd()*512,cy=rnd()*256,r=1.5+rnd()*7;x.strokeStyle='rgba(215,215,215,0.28)';x.lineWidth=1;x.beginPath();x.arc(cx,cy,r,0,6.2832);x.stroke();x.fillStyle='rgba(60,60,60,0.16)';x.beginPath();x.arc(cx+0.6,cy+0.6,r*0.8,0,6.2832);x.fill();}
+const t=new THREE.CanvasTexture(c);return t;
+}
+const mobile=isLiteGraphicsDevice();
+const geo=new THREE.SphereGeometry(0.2727,mobile?40:64,mobile?24:40);
+geo.rotateY(-Math.PI/2); // texture centre (the near side) points along +z, so lookAt(Earth) shows the near side
+const mat=new THREE.ShaderMaterial({
+uniforms:{uMap:{value:makeFallbackMoonTexture()},uSunDir:{value:new THREE.Vector3(1,0,0)},uEarthshine:{value:0.02}},
+vertexShader:'varying vec2 vUv;varying vec3 vN;void main(){vUv=uv;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+fragmentShader:'uniform sampler2D uMap;uniform vec3 uSunDir;uniform float uEarthshine;varying vec2 vUv;varying vec3 vN;void main(){vec3 n=normalize(vN);float ndl=dot(n,normalize(uSunDir));float lit=smoothstep(-0.012,0.06,ndl);vec3 tex=texture2D(uMap,vUv).rgb;vec3 day=tex*1.18*(0.84+0.16*max(ndl,0.0));vec3 night=tex*uEarthshine;gl_FragColor=vec4(mix(night,day,lit),1.0);}'
+});
+// Real Moon photo texture (falls back to the drawn one above if it cannot load).
+try{
+const ldr=new THREE.TextureLoader();ldr.setCrossOrigin('anonymous');
+ldr.load('https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/textures/planets/moon_1024.jpg',function(t){t.anisotropy=4;mat.uniforms.uMap.value=t;},undefined,function(){});
+}catch(e){}
+const moon=new THREE.Mesh(geo,mat);
+moon.frustumCulled=false;
+globeScene.add(moon);
+window.__moonMesh=moon;
+
+const _lv=new THREE.Vector3(), _wv=new THREE.Vector3(), _sv=new THREE.Vector3(), _mv=new THREE.Vector3();
+let cache=null, cacheAt=-1e18;
+function eq(lamDeg,betaDeg,eps){
+const lam=lamDeg*D2R,b=betaDeg*D2R;
+const ra=Math.atan2(Math.sin(lam)*Math.cos(eps)-Math.tan(b)*Math.sin(eps),Math.cos(lam));
+const dec=Math.asin(Math.sin(b)*Math.cos(eps)+Math.cos(b)*Math.sin(eps)*Math.sin(lam));
+return{ra:mod360(ra/D2R),dec:dec/D2R};
+}
+function astro(nowMs){
+const jd=nowMs/86400000+2440587.5, T=(jd-2451545)/36525, n=jd-2451545;
+const Lp=mod360(218.3164477+481267.88123421*T), Dd=mod360(297.8501921+445267.1114034*T)*D2R, M=mod360(357.5291092+35999.0502909*T)*D2R, Mp=mod360(134.9633964+477198.8675055*T)*D2R, F=mod360(93.2720950+483202.0175233*T)*D2R;
+const mLon=Lp+6.288774*Math.sin(Mp)+1.274027*Math.sin(2*Dd-Mp)+0.658314*Math.sin(2*Dd)+0.213618*Math.sin(2*Mp)-0.185116*Math.sin(M)-0.114332*Math.sin(2*F)+0.058793*Math.sin(2*Dd-2*Mp)+0.057066*Math.sin(2*Dd-M-Mp)+0.053322*Math.sin(2*Dd+Mp)+0.045758*Math.sin(2*Dd-M);
+const mLat=5.128122*Math.sin(F)+0.280602*Math.sin(Mp+F)+0.277693*Math.sin(Mp-F)+0.173237*Math.sin(2*Dd-F)+0.055413*Math.sin(2*Dd-Mp+F)+0.046271*Math.sin(2*Dd-Mp-F);
+const distKm=385000.56-20905.355*Math.cos(Mp)-3699.111*Math.cos(2*Dd-Mp)-2955.968*Math.cos(2*Dd)-569.925*Math.cos(2*Mp)+246.158*Math.cos(2*Dd-2*Mp)-152.138*Math.cos(2*Dd-M-Mp)-170.733*Math.cos(2*Dd+Mp)-204.586*Math.cos(2*Dd-M)+48.888*Math.cos(M);
+const Ls=mod360(280.460+0.9856474*n), g=mod360(357.528+0.9856003*n)*D2R;
+const sLon=Ls+1.915*Math.sin(g)+0.020*Math.sin(2*g);
+const eps=(23.4393-0.0130*T)*D2R;
+const gmst=mod360(280.46061837+360.98564736629*n+0.000387933*T*T);
+const m=eq(mLon,mLat,eps), sn=eq(sLon,0,eps);
+return{mLat:m.dec,mLon:normalizeLon180(m.ra-gmst),dist:distKm/6371,sLat:sn.dec,sLon:normalizeLon180(sn.ra-gmst)};
+}
+window.__updateMoon=function(nowMs){
+if(!earthGroup)return;
+if(!cache||Math.abs(nowMs-cacheAt)>1000){cache=astro(nowMs);cacheAt=nowMs;}
+const q=earthGroup.quaternion;
+latLonToSphereVec3(cache.mLat,cache.mLon,cache.dist,_lv);
+_mv.copy(_lv).applyQuaternion(q);
+moon.position.copy(_mv);
+_wv.set(0,1,0).applyQuaternion(q);
+moon.up.copy(_wv);
+moon.lookAt(0,0,0);
+moon.updateMatrixWorld(true);
+latLonToSphereVec3(cache.sLat,cache.sLon,1.0,_lv);
+_sv.copy(_lv).applyQuaternion(q).normalize();
+mat.uniforms.uSunDir.value.copy(_sv);
+// Earthshine: the dark side glows faintly, most at new moon (Earth is full as seen from the Moon).
+_mv.normalize();
+mat.uniforms.uEarthshine.value=0.012+0.05*(0.5+0.5*_sv.dot(_mv));
+};
+})();
+
 earthBounceLight=new THREE.DirectionalLight(0x1b568f,0.04);
 earthBounceLight.position.set(-4,-5,-3);
 globeScene.add(earthBounceLight);
@@ -9734,22 +9902,53 @@ earthDynamicTexture=styleEarthBuffers[currentMapStyle].tex;
 earthGroup=new THREE.Group();
 globeScene.add(earthGroup);
 
-function applyStaticOceanAndCrispLandShader(material){
+function applyStaticOceanAndCrispLandShader(material,lightOcean){
+const waveSpan={value:200000};
+material.userData.waterSpan=waveSpan;
+const progKey="earthSolar_"+(lightOcean?"lt":"base");
+material.customProgramCacheKey=()=>progKey;
 material.onBeforeCompile=shader=>{
 shader.uniforms.uSunDirWorld=sharedSolarUniforms.uSunDirWorld;
 shader.uniforms.uIsPlainMap=sharedSolarUniforms.uIsPlainMap;
+shader.uniforms.uZoomOut=sharedSolarUniforms.uZoomOut;
+    shader.fragmentShader=shader.fragmentShader.replace(
+      "#include <dithering_fragment>",
+      `if(uIsPlainMap < 0.5){
+// Sun glint on oceans: tight hot highlight plus a broad soft sheen = glossy water.
+      vec3 specView = normalize(cameraPosition - vWorldPosSolar);
+      vec3 specHalf = normalize(specView + normalize(uSunDirWorld));
+      float specNdH = max(dot(normalize(vWorldNormalSolar), specHalf), 0.0);
+      float glintHot = pow(specNdH, 140.0) * 1.35;
+      float glintSoft = pow(specNdH, 24.0) * 0.10;
+      gl_FragColor.rgb += vec3(1.0, 0.97, 0.88) * (glintHot + glintSoft) * waterMaskSpec * dayFactor;
+      // Zoomed far out: the Earth gets a little lighter and shinier.
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(1.07, 1.11, 1.16) + vec3(0.015, 0.03, 0.05), uZoomOut * mix(0.45, 1.0, waterMaskSpec));
+      gl_FragColor.rgb += vec3(1.0, 0.97, 0.9) * (pow(specNdH, 48.0) * 0.36 + pow(specNdH, 9.0) * 0.13) * waterMaskSpec * dayFactor * uZoomOut;
+      // Glossy whole-Earth sheen when zoomed out: land and ocean alike get a soft wet highlight on the sunlit side.
+      gl_FragColor.rgb += vec3(1.0, 0.98, 0.92) * (pow(specNdH, 36.0) * 0.30 + pow(specNdH, 8.0) * 0.10) * (1.0 - waterMaskSpec * 0.5) * dayFactor * uZoomOut;
+      // Night side: a soft cool sheen so the zoomed-out Earth stays shiny in the dark too.
+      gl_FragColor.rgb += vec3(0.55, 0.68, 0.95) * (pow(max(dot(normalize(vWorldNormalSolar), specView), 0.0), 5.0) * 0.16) * waterMaskSpec * (1.0 - dayFactor) * uZoomOut;
+      ${lightOcean?`// Zoomed-in ocean matches the light, shiny look of the zoomed-out globe, on the sunlit side only.
+      float oceanDay = smoothstep(0.0, 0.55, sunDot) * dayFactor;
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(1.10, 1.16, 1.22) + vec3(0.035, 0.060, 0.085), waterMaskSpec * oceanDay * 0.75);
+      gl_FragColor.rgb += vec3(1.0, 0.97, 0.88) * pow(specNdH, 6.0) * 0.12 * waterMaskSpec * dayFactor;`:""}
+      }
+#include <dithering_fragment>`
+    );
 shader.vertexShader=shader.vertexShader
 .replace(
 "#include <common>",
 `#include <common>
 varying vec3 vWorldNormalSolar;
 varying vec3 vWorldPosSolar;
-varying float vObjLatSin;`
+varying float vObjLatSin;
+`
 )
 .replace(
 "#include <begin_vertex>",
 `#include <begin_vertex>
 vObjLatSin = normalize(position).y;
+
 vWorldNormalSolar = normalize(mat3(modelMatrix) * normalize(position));
 vWorldPosSolar = (modelMatrix * vec4(position, 1.0)).xyz;`
 );
@@ -9760,69 +9959,66 @@ shader.fragmentShader=shader.fragmentShader
 `#include <common>
 uniform vec3 uSunDirWorld;
 uniform float uIsPlainMap;
+uniform float uZoomOut;
 varying vec3 vWorldNormalSolar;
 varying vec3 vWorldPosSolar;
-varying float vObjLatSin;`
+varying float vObjLatSin;
+
+`
 )
 .replace(
 "#include <map_fragment>",
 `#include <map_fragment>
-// Real-time passing solar illumination across the globe (invisible sun)
 float waterMaskSpec = 0.0;
 float sunDot = dot(normalize(vWorldNormalSolar), normalize(uSunDirWorld));
 float dayFactor = smoothstep(-0.14, 0.22, sunDot);
 float twilightBand = exp(-pow((sunDot + 0.02) * 8.5, 2.0));
 
 if(uIsPlainMap > 0.5){
-  vec3 plainNight = vec3(0.42, 0.48, 0.58);
+  vec3 plainNight = vec3(1.0, 1.0, 1.0);
   vec3 plainDay = vec3(1.0, 1.0, 1.0);
-  vec3 plainSolar = mix(plainNight, plainDay, dayFactor) + vec3(0.14, 0.07, 0.03) * twilightBand;
+  vec3 plainSolar = mix(plainNight, plainDay, dayFactor);
   diffuseColor.rgb *= plainSolar;
 }else{
   float maxRG = max(diffuseColor.r, diffuseColor.g * 0.94);
   float blueDom = diffuseColor.b - maxRG;
-  float isBrightLabel = smoothstep(0.55, 0.72, diffuseColor.r) * smoothstep(0.55, 0.72, diffuseColor.g);
-  float isWater = smoothstep(0.012, 0.080, blueDom) * (1.0 - smoothstep(0.32, 0.58, diffuseColor.r)) * (1.0 - isBrightLabel);
+  float labelChroma = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b) - min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b);
+  float isBrightLabel = smoothstep(0.80, 0.92, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))) * (1.0 - smoothstep(0.05, 0.12, labelChroma));
+  // Require a clear blue-channel lead before applying ocean effects. This avoids
+  // treating blue/green satellite imagery on islands and coastlines as water.
+  float blueSaturation = diffuseColor.b - max(diffuseColor.r, diffuseColor.g * 0.92);
+  float isWater = smoothstep(0.040, 0.115, blueSaturation)
+                * (1.0 - smoothstep(0.28, 0.48, diffuseColor.r))
+                * (1.0 - isBrightLabel);
   waterMaskSpec = isWater;
   if(isWater > 0.01){
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.58, 0.76, 0.96), isWater * 0.80);
+
   }else{
     float landLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
     diffuseColor.rgb = mix(vec3(landLuma), diffuseColor.rgb, 1.20);
   }
   if(isBrightLabel > 0.1){
     float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum), isBrightLabel * 0.96);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(lum), isBrightLabel * 0.5);
   }
 
-  vec3 nightTint = vec3(0.3240, 0.3888, 0.5184);
-  vec3 dayTint = vec3(1.06, 1.03, 0.98) * (0.94 + 0.14 * max(0.0, sunDot));
+  vec3 nightTint = vec3(1.0, 1.0, 1.0);
+  vec3 dayTint = vec3(1.0, 1.0, 1.0);
   vec3 solarLight = mix(nightTint, dayTint, dayFactor);
-  solarLight += vec3(0.22, 0.11, 0.04) * twilightBand;
+  
 
-  diffuseColor.rgb = mix(diffuseColor.rgb * solarLight, diffuseColor.rgb * 0.88, isBrightLabel * 0.72);
-  float sunlightSheen = pow(max(sunDot, 0.0), 5.0);
-  diffuseColor.rgb *= mix(mix(0.72, 1.0, smoothstep(-0.2, 0.4, sunDot)), 1.0, isBrightLabel * 0.72);
-  diffuseColor.rgb += vec3(0.075, 0.065, 0.045) * sunlightSheen;
+  diffuseColor.rgb = mix(diffuseColor.rgb * solarLight, diffuseColor.rgb * 0.94, isBrightLabel * 0.5);
+  // A restrained sun-facing sheen, strongest on directly illuminated terrain.
+  float sunlightSheen = pow(max(sunDot, 0.0), 5.0) * (1.0 - isBrightLabel * 0.85);
+  
+  diffuseColor.rgb += vec3(0.22, 0.2, 0.15) * sunlightSheen;
 }
-// White ice cap where the map imagery ends near the South Pole
-float southLat = degrees(asin(clamp(vObjLatSin, -1.0, 1.0)));
-float southWhite = 1.0 - smoothstep(-86.5, -84.0, southLat);
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.97, 1.0), southWhite);`
-)
-.replace(
-"#include <dithering_fragment>",
-`// Sun glint on oceans and a soft blue daylight haze (satellite and hybrid maps only)
 if(uIsPlainMap < 0.5){
-  vec3 specView = normalize(cameraPosition - vWorldPosSolar);
-  vec3 specHalf = normalize(specView + normalize(uSunDirWorld));
-  float specNdH = max(dot(normalize(vWorldNormalSolar), specHalf), 0.0);
-  float glintHot = pow(specNdH, 140.0) * 1.35;
-  float glintSoft = pow(specNdH, 24.0) * 0.10;
-  gl_FragColor.rgb += vec3(1.0, 0.97, 0.88) * (glintHot + glintSoft) * waterMaskSpec * dayFactor;
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * vec3(1.07, 1.11, 1.16) + vec3(0.015, 0.03, 0.05), 0.45 * mix(0.45, 1.0, waterMaskSpec) * dayFactor);
-}
-#include <dithering_fragment>`
+  float southLat = degrees(asin(clamp(vObjLatSin, -1.0, 1.0)));
+  float southWhite = 1.0 - smoothstep(-86.5, -84.0, southLat);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.97, 1.0), southWhite);
+}`
 );
 };
 }
@@ -9866,71 +10062,13 @@ polygonOffset:true,
 polygonOffsetFactor:-1,
 polygonOffsetUnits:-1
 });
-applyStaticOceanAndCrispLandShader(localDetailMat);
+applyStaticOceanAndCrispLandShader(localDetailMat,true);
 
 localDetailMesh=new THREE.Mesh(new THREE.BufferGeometry(),localDetailMat);
 localDetailMesh.visible=false;
 earthGroup.add(localDetailMesh);
 
-// Two-layer atmosphere: a soft halo around the limb plus a thin blue rim over the surface
-const ATMO_R_OUT=1.06;
-const atmoVtx=`varying vec3 vWP;
-void main(){vec4 w=modelMatrix*vec4(position,1.0);vWP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
-const atmoCommon=`uniform float uStrength;uniform vec3 uColor;varying vec3 vWP;
-float rayH(){vec3 rd=normalize(vWP-cameraPosition);return length(cross(cameraPosition,rd));}`;
-const atmoOuterMat=new THREE.ShaderMaterial({
-uniforms:{uStrength:{value:1},uNear:{value:0},uColor:{value:new THREE.Vector3(0.40,0.66,1.0)}},
-vertexShader:atmoVtx,
-fragmentShader:atmoCommon+`
-uniform float uNear;
-void main(){
-float h=rayH();
-vec3 rd=normalize(vWP-cameraPosition);
-float camR=length(cameraPosition);
-float rel=asin(clamp(dot(rd,normalize(cameraPosition)),-1.0,1.0))+acos(clamp(1.0/camR,0.0,1.0));
-// Clamped rather than cut off at the exact horizon, so the glow also fills the hairline gap
-// between the faceted globe mesh and the true sphere (the globe itself hides the rest).
-float gNear=pow(1.0-clamp(rel/0.15,0.0,1.0),2.8);
-float gFar=pow(1.0-clamp((h-1.0)/${(ATMO_R_OUT-1).toFixed(3)},0.0,1.0),3.0);
-float g=mix(gFar,gNear,uNear);
-if(g<0.002)discard;
-gl_FragColor=vec4(uColor,g*uStrength*0.50);
-}`,
-side:THREE.BackSide,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending
-});
-const atmoSegs=mobileDevice?48:96;
-atmosphereMesh=new THREE.Mesh(new THREE.SphereGeometry(ATMO_R_OUT,atmoSegs,atmoSegs),atmoOuterMat);
-atmosphereMesh.renderOrder=5;
-atmosphereMesh.frustumCulled=false;
-globeScene.add(atmosphereMesh);
-
-const atmoInnerMat=new THREE.ShaderMaterial({
-uniforms:{uStrength:{value:1},uColor:{value:new THREE.Vector3(0.40,0.66,1.0)},uSantaDir:{value:new THREE.Vector3(0,1,0)},uSantaOn:{value:0}},
-vertexShader:atmoVtx,
-fragmentShader:atmoCommon+`
-uniform vec3 uSantaDir;uniform float uSantaOn;
-void main(){
-// Worked out from the view ray against a perfect sphere, not from the mesh,
-// so the rim has no faceted edges or gaps near the horizon when the camera is very low.
-vec3 rd=normalize(vWP-cameraPosition);
-float b=dot(cameraPosition,rd);
-float h2=dot(cameraPosition,cameraPosition)-b*b;
-if(b>0.0||h2>1.0)discard;
-float c=sqrt(1.0-h2);
-vec3 n=normalize(cameraPosition+rd*(-b-c));
-float f=1.0-c;
-// Keep the blue rim from washing over Santa: fade it out around his position
-float fade=1.0;
-if(uSantaOn>0.5){float ang=acos(clamp(dot(n,normalize(uSantaDir)),-1.0,1.0));fade=smoothstep(0.03,0.40,ang);}
-gl_FragColor=vec4(uColor,pow(f,2.6)*uStrength*0.40*fade);
-}`,
-side:THREE.BackSide,transparent:true,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending
-});
-// A loose shell whose far side always covers the whole planet on screen; the shader does the rest.
-atmosphereInnerMesh=new THREE.Mesh(new THREE.SphereGeometry(1.03,48,48),atmoInnerMat);
-atmosphereInnerMesh.renderOrder=6;
-atmosphereInnerMesh.frustumCulled=false;
-globeScene.add(atmosphereInnerMesh);
+// The reference uses a clear limb without an added atmosphere shell.
 
 loadStaticHDEarthOnce();
 
@@ -10403,6 +10541,8 @@ chaseOrbitYaw+=(targetChaseOrbitYaw-chaseOrbitYaw)*orbitLerp;
 chaseOrbitPitch+=(targetChaseOrbitPitch-chaseOrbitPitch)*orbitLerp;
 
 const altitude=Math.max(0.000045,globeCameraDistance-1.0);
+const zoomSheen=Math.max(0,Math.min(1,(globeCameraDistance-2)/4));
+sharedSolarUniforms.uZoomOut.value=zoomSheen*zoomSheen*(3-2*zoomSheen);
 
 const detailFocusLat=(following&&journeyStarted&&!journeyFinished)?santaLat:globeRotLat;
 const detailFocusLon=(following&&journeyStarted&&!journeyFinished)?santaLon:globeRotLon;
@@ -10415,9 +10555,26 @@ earthGroup.updateMatrixWorld(true);
 
 if(starfieldPoints&&starfieldPoints.material){
 starfieldPoints.quaternion.copy(earthGroup.quaternion);
-const starFade=Math.max(0,Math.min(1,(altitude-0.02)/0.6));
-starfieldPoints.visible=starFade>0.01;
-starfieldPoints.material.opacity=starFade*0.55;
+// The sky turns steadily around the Earth's axis, westward like the real night sky at the real rate (one turn per 23 h 56 min) on the tracker clock, so timelapse speeds it up.
+const _skyAngle=-((getTrackerNow()/86164090)%1)*Math.PI*2;
+starfieldPoints.quaternion.multiply((window.__skySpin||(window.__skySpin=new THREE.Quaternion())).set(0,Math.sin(_skyAngle/2),0,Math.cos(_skyAngle/2)));
+// Space stays faintly visible even when zoomed in or tracking. Close up only a small share of the stars is drawn (cheap on phones).
+const starFade=Math.max(0.6,Math.min(1,(altitude-0.28)/0.95));
+starfieldPoints.visible=true;
+// Smooth, slow fade over a wide zoom range (log scale): 0 = zoomed out (full sky), 1 = zoomed all the way in.
+const _zt=Math.max(0,Math.min(1,(Math.log10(Math.max(altitude,1e-5))-Math.log10(0.003))/(Math.log10(1.2)-Math.log10(0.003))));
+const zoomFade=1-_zt*_zt*(3-2*_zt);
+const trackingStarDim=(following&&journeyStarted&&!journeyFinished)?0.7:1;
+const baseStarOpacity=starFade*0.5*trackingStarDim;
+starfieldPoints.userData.baseOpacity=baseStarOpacity;
+starfieldPoints.userData.zoomFade=zoomFade;
+starfieldPoints.material.opacity=baseStarOpacity*(1-zoomFade);
+// Only once the dust is fully faded (invisible) stop drawing it, so nothing pops.
+const dustHidden=zoomFade>0.995;
+if(starfieldPoints.userData.dustHidden!==dustHidden){
+starfieldPoints.userData.dustHidden=dustHidden;
+starfieldPoints.geometry.setDrawRange(0,dustHidden?1:Infinity);
+}
 }
 
 updateSolarLightDirection(getTrackerNow());
@@ -10617,9 +10774,20 @@ globeCamera.fov=desiredFov;
 globeCamera.updateProjectionMatrix();
 }
 
-if(atmosphereMesh){
-atmosphereMesh.material.uniforms.uNear.value=1-Math.max(0,Math.min(1,(altitude-0.02)/0.1));
+// Keep the star shell and Sun beyond Earth and Moon at every zoom level.
+const skyScale=Math.max(1,(globeCamera.position.length()+70)/60);
+const desiredFar=Math.max(160,84*skyScale+60);
+if(Math.abs(globeCamera.far-desiredFar)>1){globeCamera.far=desiredFar;globeCamera.updateProjectionMatrix();}
+if(starfieldPoints){starfieldPoints.position.copy(globeCamera.position);starfieldPoints.scale.setScalar(skyScale);}
+if(window.__sunSprite){
+const dir=sharedSolarUniforms.uSunDirWorld.value;
+window.__sunSprite.position.copy(globeCamera.position).addScaledVector(dir,120);
+const viewportHeight=globe3dContainer.clientHeight||window.innerHeight||800;
+const focalPixels=(viewportHeight/2)/Math.tan(THREE.MathUtils.degToRad(globeCamera.fov)/2);
+const size=37.44/focalPixels;
+window.__sunSprite.scale.set(size,size,1);
 }
+globeCamera.updateMatrixWorld(true);
 
 const width=globe3dContainer.clientWidth||window.innerWidth;
 const height=globe3dContainer.clientHeight||window.innerHeight;
